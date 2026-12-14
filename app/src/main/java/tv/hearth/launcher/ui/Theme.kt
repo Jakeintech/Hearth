@@ -21,6 +21,8 @@ import tv.hearth.launcher.R
 
 /** tvOS dark appearance. Values follow Apple's system colors for the dark, elevated context. */
 object Palette {
+    /** Words on a white button. */
+    val PlateText = Color(0xFF111114)
     val Background = Color(0xFF000000)
     val Label = Color(0xFFFFFFFF)
     val SecondaryLabel = Color(0x99EBEBF5)
@@ -95,6 +97,16 @@ object Type {
     val Hero = TextStyle(
         fontFamily = InterDisplay, fontWeight = FontWeight.W800,
         fontSize = 48.sp, lineHeight = 52.sp, letterSpacing = (-0.025).em, color = Palette.Label,
+    )
+    /** The same, at rest above the dock. */
+    val HeroSmall = TextStyle(
+        fontFamily = InterDisplay, fontWeight = FontWeight.W800,
+        fontSize = 34.sp, lineHeight = 37.sp, letterSpacing = (-0.025).em, color = Palette.Label,
+    )
+    /** The small spaced capitals above a title. */
+    val Eyebrow = TextStyle(
+        fontFamily = InterText, fontWeight = FontWeight.W700,
+        fontSize = 11.sp, letterSpacing = 0.16.em, color = Color(0xD9FFFFFF),
     )
     val LargeTitle = TextStyle(
         fontFamily = InterDisplay, fontWeight = FontWeight.W600,

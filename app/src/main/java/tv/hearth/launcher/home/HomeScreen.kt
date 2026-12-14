@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import tv.hearth.launcher.shelf.Lockup
 import android.text.format.DateFormat
 import tv.hearth.launcher.panel.ControlPanel
 import tv.hearth.launcher.apps.FOLDER_KEY_PREFIX
@@ -285,6 +288,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         Backdrop(pictured, hero, art?.icon, image, wallpaper = wide ?: wallpaper)
         // The row of cards stands on the plain dark ground, as the grid does.
         Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = if (style == ShelfStyle.Row) 1f else gridness()) })
+        // Shade under the words; only there once focus has rested.
+        if (style == ShelfStyle.Carousel && !full) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xB3000000))))
+        }
         // One tall page, moved as a whole: nothing is laid out again while it scrolls.
         Column(
             Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
@@ -293,6 +300,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             Box(Modifier.fillMaxWidth().height(shelfTop), contentAlignment = Alignment.BottomStart) {
                 val owner = pictured?.key
                 if (style == ShelfStyle.Carousel) {
+                    poster?.let {
+                        Lockup(it, pictured?.label.orEmpty(), full = false, Modifier.align(Alignment.BottomStart).padding(start = 45.dp, bottom = 14.dp))
+                    }
                     FullScreenHint(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 } else if (style == ShelfStyle.Row && owner != null) {
                     RowShelf(
@@ -327,7 +337,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         )
         val owner = pictured?.key
         if (full && owner != null) {
-            FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, stage, onOpen = { model.openPoster(owner, it) })
+            FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, pictured?.label.orEmpty(), stage, onOpen = { model.openPoster(owner, it) })
         }
     }
 

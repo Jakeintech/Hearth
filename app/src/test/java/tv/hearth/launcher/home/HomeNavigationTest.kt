@@ -185,4 +185,18 @@ class HomeNavigationTest {
         rule.waitForIdle()
         assertFocus("a2")
     }
+
+    @Test fun fullScreen_saysWhichEpisodeAndHowMuchIsLeft() {
+        val poster = tv.hearth.launcher.shelf.Poster(
+            "A show", "https://x.test/wide/a.png", null, true,
+            episodeTitle = "The one", season = "2", episode = "5",
+            durationMillis = 2_400_000, positionMillis = 600_000,
+        )
+        rule.runOnIdle { model.showPosters(mapOf("a1" to listOf(poster))) }
+        await { rule.onNodeWithText("S2, E5 · The one") }
+        rule.onNodeWithText("30 min left").assertExists()
+        rule.onNodeWithText("CONTINUE WATCHING").assertExists()
+        press(listOf(Key.DirectionUp))
+        await { rule.onNodeWithText("Resume") }
+    }
 }

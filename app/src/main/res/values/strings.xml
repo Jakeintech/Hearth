@@ -40,4 +40,12 @@
     <string name="settings_off">Off</string>
     <string name="shelf_full_screen">Press Up for full screen</string>
     <string name="shelf_continue">Continue watching</string>
+    <string name="shelf_up_next">Up next</string>
+    <string name="shelf_new">New</string>
+    <string name="shelf_saved">In your list</string>
+    <string name="shelf_resume">Resume</string>
+    <string name="shelf_open">Open</string>
+    <string name="shelf_season_episode">S%1$s, E%2$s</string>
+    <string name="shelf_minutes_left">%1$d min left</string>
+    <string name="shelf_hours_left">%1$d hr %2$d min left</string>
 </resources>

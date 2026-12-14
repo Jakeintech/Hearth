@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -90,15 +89,19 @@ fun RowShelf(
                             }
                             Box(Modifier.fillMaxSize().shadow(if (press.focused) 18.dp else 0.dp, CardShape).clip(CardShape).background(Color(0xFF3A3A3C))) {
                                 picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                                if (press.focused) {
-                                    BasicText(
-                                        poster.title,
-                                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                                            .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 8.dp),
-                                        style = Type.Caption.copy(color = Palette.Label, textAlign = TextAlign.Center),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
+                                Column(
+                                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                        .then(if (press.focused) Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))) else Modifier)
+                                        .padding(start = 14.dp, end = 14.dp, top = if (press.focused) 34.dp else 0.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    if (press.focused) {
+                                        BasicText(poster.title, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        listOfNotNull(episodeLine(poster), timeLeft(poster)).joinToString("  ·  ").ifEmpty { null }?.let {
+                                            BasicText(it, style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    progress(poster.positionMillis, poster.durationMillis)?.let { ProgressBar(it, Modifier.fillMaxWidth()) }
                                 }
                             }
                         }
@@ -124,6 +127,7 @@ fun FullScreenShelf(
     posters: List<Poster>,
     current: Int,
     chrome: Boolean,
+    appName: String,
     requester: FocusRequester,
     onOpen: (Poster) -> Unit,
 ) {
@@ -131,11 +135,7 @@ fun FullScreenShelf(
     Pressable({ onOpen(poster) }, Modifier.fillMaxSize(), focusRequester = requester, focusedScale = 1f, label = poster.title) {
         if (!chrome) return@Pressable
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xCC000000)))) {
-            BasicText(
-                poster.title,
-                Modifier.align(Alignment.BottomStart).padding(start = 45.dp, end = 300.dp, bottom = 52.dp),
-                style = Type.Hero, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            Lockup(poster, appName, full = true, Modifier.align(Alignment.BottomStart).padding(start = 45.dp, bottom = 52.dp))
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 posters.indices.forEach { i ->
                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == current) Color.White else Color(0x66FFFFFF)))
