@@ -9,71 +9,147 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tv.hearth.launcher.R
 import tv.hearth.launcher.ui.Palette
 import tv.hearth.launcher.ui.Pressable
 import tv.hearth.launcher.ui.Type
 
-private val CardShape = RoundedCornerShape(10.dp)
+/**
+ * tvOS draws one of two top shelves for an app: full-screen art that Up opens wider, or a row of
+ * large cards. Here the app's pictures decide: only large ones can carry the whole screen.
+ */
+enum class ShelfStyle { None, Carousel, Row }
 
-/** The focused app's posters, in a row just above the dock, under the current title. */
+/** [width] of the app's first picture, or null while it is not known. */
+fun shelfStyle(width: Int?): ShelfStyle = when {
+    width == null -> ShelfStyle.None
+    width >= 1280 -> ShelfStyle.Carousel
+    else -> ShelfStyle.Row
+}
+
+private val CardShape = RoundedCornerShape(12.dp)
+
+/** Large cards above the dock under a section title; only the focused card is named. */
 @Composable
-fun Shelf(
+fun RowShelf(
+    heading: String,
     posters: List<Poster>,
-    current: Int,
     images: PosterImages,
     requester: (Int) -> FocusRequester,
     onFocus: (Int) -> Unit,
     onOpen: (Poster) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BasicText(
-            posters.getOrNull(current)?.title.orEmpty(),
-            Modifier.padding(horizontal = 45.dp),
-            style = Type.Headline.copy(color = Palette.Label, shadow = Shadow(Color(0xCC000000), blurRadius = 12f)),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    Column(modifier) {
+        BasicText(heading, Modifier.padding(horizontal = 45.dp), style = Type.Headline.copy(color = Palette.SecondaryLabel), maxLines = 1)
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 45.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 45.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(30.dp),
         ) {
             posters.forEachIndexed { index, poster ->
                 key(poster.art) {
-                    Pressable(
-                        { onOpen(poster) }, Modifier.size(144.dp, 81.dp),
-                        focusRequester = requester(index), focusedScale = 1.21f, label = poster.title,
-                    ) { press ->
-                        if (press.focused) onFocus(index)
-                        val picture by produceState<Bitmap?>(null, poster.art) {
-                            value = withContext(Dispatchers.IO) { images.load(poster.art, width = 320) }
-                        }
-                        Box(Modifier.fillMaxSize().shadow(if (press.focused) 14.dp else 0.dp, CardShape).clip(CardShape).background(Color(0xFF3A3A3C))) {
-                            picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    Column(Modifier.width(420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        var named = false
+                        Pressable(
+                            { onOpen(poster) }, Modifier.size(420.dp, 236.dp),
+                            focusRequester = requester(index), focusedScale = 1.06f, label = poster.title,
+                        ) { press ->
+                            named = press.focused
+                            if (press.focused) onFocus(index)
+                            val picture by produceState<Bitmap?>(null, poster.art) {
+                                value = withContext(Dispatchers.IO) { images.load(poster.art, width = 840) }
+                            }
+                            Box(Modifier.fillMaxSize().shadow(if (press.focused) 18.dp else 0.dp, CardShape).clip(CardShape).background(Color(0xFF3A3A3C))) {
+                                picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                if (press.focused) {
+                                    BasicText(
+                                        poster.title,
+                                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                                            .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 8.dp),
+                                        style = Type.Caption.copy(color = Palette.Label, textAlign = TextAlign.Center),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** At rest under full-screen art: what Up does. */
+@Composable
+fun FullScreenHint(modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.ic_chevron), null, Modifier.size(20.dp))
+        BasicText(stringResource(R.string.shelf_full_screen), style = Type.Caption.copy(color = Palette.Label))
+    }
+}
+
+/** The art alone, with page dots and arrows; Down puts those away and leaves only the picture. */
+@Composable
+fun FullScreenShelf(
+    posters: List<Poster>,
+    current: Int,
+    chrome: Boolean,
+    requester: FocusRequester,
+    onOpen: (Poster) -> Unit,
+) {
+    val poster = posters.getOrNull(current) ?: return
+    Pressable({ onOpen(poster) }, Modifier.fillMaxSize(), focusRequester = requester, focusedScale = 1f, label = poster.title) {
+        if (!chrome) return@Pressable
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xCC000000)))) {
+            BasicText(
+                poster.title,
+                Modifier.align(Alignment.BottomStart).padding(start = 45.dp, end = 300.dp, bottom = 52.dp),
+                style = Type.LargeTitle.copy(color = Palette.Label), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                posters.indices.forEach { i ->
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == current) Color.White else Color(0x66FFFFFF)))
+                }
+            }
+            if (current > 0) Arrow(-90f, Modifier.align(Alignment.CenterStart).padding(start = 26.dp))
+            if (current < posters.lastIndex) Arrow(90f, Modifier.align(Alignment.CenterEnd).padding(end = 26.dp))
+        }
+    }
+}
+
+@Composable
+private fun Arrow(turn: Float, modifier: Modifier) {
+    Box(modifier.size(34.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp).rotate(turn))
     }
 }

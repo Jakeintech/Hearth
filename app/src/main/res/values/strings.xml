@@ -38,4 +38,6 @@
     <string name="settings_posters">Posters from apps</string>
     <string name="settings_on">On</string>
     <string name="settings_off">Off</string>
+    <string name="shelf_full_screen">Press Up for full screen</string>
+    <string name="shelf_continue">Continue watching</string>
 </resources>

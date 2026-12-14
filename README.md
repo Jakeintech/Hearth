@@ -6,7 +6,8 @@ A tvOS-inspired home screen for Google TV and Android TV.
 ![Hearth settings](docs/images/settings.jpg)
 
 - A large backdrop for the app in focus, a glass top row and a grid below, scrolling as tvOS does.
-- Posters from your apps above the top row. Press Up into them and OK opens the film or show.
+- Posters from your apps, shown the two ways tvOS shows them: full-screen art that Up opens wider, or
+  a row of large cards. OK opens the film or show.
 - Back returns to the first app, and from there starts the screensaver.
 - Hold OK on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
 - Control Center from the clock: screensaver, network, sound, inputs and settings.

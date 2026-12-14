@@ -3,6 +3,10 @@ package tv.hearth.launcher.home
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import tv.hearth.launcher.shelf.PosterImages
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -33,6 +37,14 @@ class HomeNavigationTest {
     private val context = RuntimeEnvironment.getApplication()
     private lateinit var model: HomeViewModel
 
+    /** Apple draws one kind of top shelf or the other; here the picture's width decides. */
+    private val images = PosterImages(java.nio.file.Files.createTempDirectory("posters").toFile()) { url ->
+        val width = if ("wide" in url) 1920 else 480
+        java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(width, width * 9 / 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+    }
+
     @Before fun setUp() {
         val pm = shadowOf(context.packageManager)
         for (name in (1..9).map { "a$it" }) {
@@ -44,7 +56,7 @@ class HomeNavigationTest {
             )
         }
         model = HomeViewModel(context).also { it.reload() }
-        rule.setContent { HomeScreen(model, homePresses = 0) }
+        rule.setContent { HomeScreen(model, homePresses = 0, images = images) }
         rule.waitForIdle()
     }
 
@@ -99,15 +111,21 @@ class HomeNavigationTest {
         assertEquals("tv.hearth.launcher.saver.SaverActivity", started?.component?.className)
     }
 
-    private fun publish() {
-        val posters = listOf("First film", "Second film").map { tv.hearth.launcher.shelf.Poster(it, "https://x.test/$it.jpg", null, false) }
+    private fun publish(size: String) {
+        val posters = listOf("First film", "Second film")
+            .map { tv.hearth.launcher.shelf.Poster(it, "https://x.test/$size/${it.first()}.png", null, false) }
         rule.runOnIdle { model.showPosters(mapOf("a1" to posters)) }
         rule.mainClock.advanceTimeBy(1_000)
-        rule.waitForIdle()
     }
 
-    @Test fun up_fromAnAppWithPosters_entersThem_thenTheClock_andDownComesBack() {
-        publish()
+    private fun await(exists: () -> SemanticsNodeInteraction) =
+        rule.waitUntil(5_000) { rule.mainClock.advanceTimeBy(100); runCatching { exists().assertExists() }.isSuccess }
+
+    private fun card(title: String) = rule.onNodeWithContentDescription(title)
+
+    @Test fun smallPosters_areARow_thatUpEnters_thenTheClock_andDownComesBack() {
+        publish("small")
+        await { card("First film") }
         press(listOf(Key.DirectionUp))
         assertFocus("First film")
         press(listOf(Key.DirectionRight))
@@ -118,9 +136,31 @@ class HomeNavigationTest {
         assertFocus("a1")
     }
 
-    @Test fun back_fromThePosters_returnsToTheirApp() {
-        publish()
+    @Test fun back_fromTheRow_returnsToItsApp() {
+        publish("small")
+        await { card("First film") }
         press(listOf(Key.DirectionUp))
+        back()
+        assertFocus("a1")
+    }
+
+    @Test fun largePosters_fillTheScreen_withAHint_andNoRow() {
+        publish("wide")
+        await { rule.onNodeWithText("Press Up for full screen") }
+        card("First film").assertDoesNotExist()
+    }
+
+    @Test fun fullScreen_pagesWithoutWrapping_downStays_andBackReturns() {
+        publish("wide")
+        await { rule.onNodeWithText("Press Up for full screen") }
+        press(listOf(Key.DirectionUp))
+        assertFocus("First film")
+        press(listOf(Key.DirectionLeft))
+        assertFocus("First film")
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
+        assertFocus("Second film")
+        press(listOf(Key.DirectionDown))
+        assertFocus("Second film")
         back()
         assertFocus("a1")
     }

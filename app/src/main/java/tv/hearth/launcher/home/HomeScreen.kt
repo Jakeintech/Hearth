@@ -1,8 +1,12 @@
 package tv.hearth.launcher.home
 
 import java.io.File
-import tv.hearth.launcher.shelf.Shelf
 import tv.hearth.launcher.shelf.PosterImages
+import tv.hearth.launcher.shelf.shelfStyle
+import tv.hearth.launcher.shelf.ShelfStyle
+import tv.hearth.launcher.shelf.RowShelf
+import tv.hearth.launcher.shelf.FullScreenShelf
+import tv.hearth.launcher.shelf.FullScreenHint
 import kotlinx.coroutines.delay
 import java.util.Date
 import androidx.compose.ui.unit.sp
@@ -101,7 +105,7 @@ private val RestLift = 15.dp
 
 /** [homePresses] changes each time Home is pressed while already on Home: back to the top. */
 @Composable
-fun HomeScreen(model: HomeViewModel, homePresses: Int) {
+fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = null) {
     val context = LocalContext.current
     val state = model.state
     val focused = model.entry(state.focused)
@@ -132,30 +136,40 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             }
         }
     }
-    // The pictured app's posters, stepping through them while nobody is browsing.
-    val images = remember { PosterImages(File(context.cacheDir, "posters")) }
-    // Only once focus has rested: running along the dock loads nothing.
+    // The pictured app's posters. Only once focus has rested: running along the dock loads nothing.
+    val pictureSource = images ?: remember { PosterImages(File(context.cacheDir, "posters")) }
     val settled = rested(pictured?.key, REST_MILLIS)
     val shelf = if (grid) emptyList() else model.posters[settled].orEmpty()
     var card by remember(pictured?.key) { mutableIntStateOf(0) }
     var onShelf by remember { mutableStateOf(false) }
     val cards = remember(pictured?.key) { HashMap<Int, FocusRequester>() }
-    LaunchedEffect(pictured?.key, shelf.size, onShelf) {
-        while (!onShelf && shelf.size > 1) {
-            delay(6_000)
+    // The app's first picture decides which of the two shelves it gets.
+    var firstWidth by remember(pictured?.key) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(pictured?.key, shelf.firstOrNull()?.art) {
+        val url = shelf.firstOrNull()?.art ?: return@LaunchedEffect
+        firstWidth = withContext(Dispatchers.IO) { pictureSource.load(url)?.width }
+    }
+    val style = if (shelf.isEmpty()) ShelfStyle.None else shelfStyle(firstWidth)
+    val poster = shelf.getOrNull(card.coerceAtMost(shelf.lastIndex))
+    // The last picture stays up until the next one is ready.
+    var posterArt by remember(pictured?.key) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(style, poster?.art) {
+        if (style != ShelfStyle.Carousel) return@LaunchedEffect
+        val url = poster?.art ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { pictureSource.load(url) }?.let { posterArt = it }
+    }
+    var wantsFull by remember { mutableStateOf(false) }
+    var chrome by remember { mutableStateOf(true) }
+    val full = wantsFull && style == ShelfStyle.Carousel
+    val stage = remember { FocusRequester() }
+    LaunchedEffect(full) { if (full) runCatching { stage.requestFocus() } }
+    LaunchedEffect(style, full, shelf.size) {
+        while (style == ShelfStyle.Carousel && !full && shelf.size > 1) {
+            delay(10_000)
             card = (card + 1) % shelf.size
         }
     }
-    val poster = shelf.getOrNull(card.coerceAtMost(shelf.lastIndex))
-    var posterArt by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
-    LaunchedEffect(poster?.art) {
-        val url = poster?.art ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) { images.load(url) }?.let { posterArt = url to it }
-    }
-    val shown = posterArt?.takeIf { it.first == poster?.art }?.second
-    // Large pictures fill the screen; small ones would blur, so they stand as a card instead.
-    val wide = shown?.takeIf { it.width >= 1280 }
-    val small = shown?.takeIf { it.width < 1280 }
+    val wide = posterArt?.takeIf { style == ShelfStyle.Carousel }
     val glass by produceState<ImageBitmap?>(null, art, image?.path, image?.lastModified(), wallpaper) {
         value = withContext(Dispatchers.Default) {
             val picture = wallpaper ?: image?.let(::decodeBackdrop)
@@ -203,7 +217,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     }
 
     BackHandler(model.moving == null) {
-        if (onShelf) {
+        if (full) {
+            wantsFull = false
+            runCatching { requesters[state.focused]?.requestFocus() }
+        } else if (onShelf) {
             runCatching { requesters[state.focused]?.requestFocus() }
         } else if (onClock || state.focused != state.dock.firstOrNull()?.key) {
             runCatching { first.requestFocus() }
@@ -215,10 +232,18 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     // Arrows go where tvOS takes them: rows stop at their ends, and a short last row takes its end.
     fun arrow(dir: Dir) {
         fun focusCard(i: Int) = runCatching { cards[i]?.requestFocus() }
-        if (onClock) {
-            if (dir == Dir.Down) {
-                if (shelf.isNotEmpty()) focusCard(card) else runCatching { requesters[state.focused]?.requestFocus() }
+        fun focusTile() = runCatching { requesters[state.focused]?.requestFocus() }
+        if (full) {
+            when (dir) {
+                Dir.Left -> { chrome = true; if (card > 0) card-- }
+                Dir.Right -> { chrome = true; if (card < shelf.lastIndex) card++ }
+                Dir.Down -> chrome = false
+                Dir.Up -> { wantsFull = false; runCatching { clock.requestFocus() } }
             }
+            return
+        }
+        if (onClock) {
+            if (dir == Dir.Down) if (style == ShelfStyle.Row) focusCard(card) else focusTile()
             return
         }
         if (onShelf) {
@@ -226,7 +251,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
                 Dir.Left -> if (card > 0) focusCard(card - 1)
                 Dir.Right -> if (card < shelf.lastIndex) focusCard(card + 1)
                 Dir.Up -> runCatching { clock.requestFocus() }
-                Dir.Down -> runCatching { requesters[state.focused]?.requestFocus() }
+                Dir.Down -> focusTile()
             }
             return
         }
@@ -234,7 +259,11 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         val next = neighbor(index, dir, model.columns, home.size)
         if (next != null) runCatching { requesters[home[next].key]?.requestFocus() }
         else if (dir == Dir.Up) {
-            if (shelf.isNotEmpty()) focusCard(card.coerceAtMost(shelf.lastIndex)) else runCatching { clock.requestFocus() }
+            when (style) {
+                ShelfStyle.Carousel -> { chrome = true; wantsFull = true }
+                ShelfStyle.Row -> focusCard(card.coerceAtMost(shelf.lastIndex))
+                ShelfStyle.None -> runCatching { clock.requestFocus() }
+            }
         }
     }
 
@@ -252,27 +281,31 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             true
         },
     ) {
-        Backdrop(pictured, small ?: art?.image, art?.icon, image, wallpaper = wallpaper ?: wide.takeIf { image == null })
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = gridness()) })
+        Backdrop(pictured, art?.image, art?.icon, image, wallpaper = wide ?: wallpaper)
+        // The row of cards stands on the plain dark ground, as the grid does.
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = if (style == ShelfStyle.Row) 1f else gridness()) })
         // One tall page, moved as a whole: nothing is laid out again while it scrolls.
         Column(
             Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                .graphicsLayer { translationY = -scrolled.value.dp.toPx() },
+                .graphicsLayer { translationY = -scrolled.value.dp.toPx(); alpha = if (full) 0f else 1f },
         ) {
             Box(Modifier.fillMaxWidth().height(shelfTop), contentAlignment = Alignment.BottomStart) {
                 val owner = pictured?.key
-                if (shelf.isNotEmpty() && owner != null) {
-                    Shelf(
-                        shelf, card.coerceAtMost(shelf.lastIndex), images,
+                if (style == ShelfStyle.Carousel) {
+                    FullScreenHint(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+                } else if (style == ShelfStyle.Row && owner != null) {
+                    RowShelf(
+                        if (shelf.first().watchNext) stringResource(R.string.shelf_continue) else pictured?.label.orEmpty(),
+                        shelf, pictureSource,
                         requester = { cards.getOrPut(it) { FocusRequester() } },
                         onFocus = { card = it },
                         onOpen = { model.openPoster(owner, it) },
-                        Modifier.padding(bottom = 10.dp).onFocusChanged { onShelf = it.hasFocus },
+                        Modifier.padding(bottom = 16.dp).onFocusChanged { onShelf = it.hasFocus },
                     )
                 }
             }
             if (state.dock.isNotEmpty()) {
-                GlassPanel(if (grid) plain else glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
+                GlassPanel(if (grid || style == ShelfStyle.Row) plain else glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
                     TileRow(tiles, state.dock, Modifier.fillMaxWidth().padding(horizontal = Side - ShelfSide, vertical = ShelfPadding), first)
                 }
             } else {
@@ -287,10 +320,14 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         }
         Clock(
             Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 26.dp)
-                .graphicsLayer { alpha = 1f - gridness() }
+                .graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
                 .focusRequester(clock)
                 .onFocusChanged { onClock = it.hasFocus },
         )
+        val owner = pictured?.key
+        if (full && owner != null) {
+            FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, stage, onOpen = { model.openPoster(owner, it) })
+        }
     }
 
     model.openFolder?.let { folder ->

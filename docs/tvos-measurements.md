@@ -23,3 +23,18 @@ Read from the focused element's frame after each press, with 26 apps.
 - Scrolled, the dock's art is gone, the ground is near black and the shelf is plain grey.
 - Rows do not wrap. Down into a short last row takes its end.
 - Back goes to the first app; Back again starts the screensaver. The TV button goes to the first app.
+
+## Top shelf: what is drawn when
+
+Captured with a test app that supplies each style of top shelf.
+
+| State | Full-screen art ("carousel") | Cards ("sectioned") |
+|---|---|---|
+| Dock app focused | art fills the screen, dock tinted by it, "up for full screen" hint, no cards; moves on every 10 s or so | plain dark ground, section title, two large cards (about 420 x 236, 30 apart) above a grey dock; does not move on |
+| Up | art alone: arrows, page dots, no dock or clock | focus into the cards; only the focused card is titled |
+| Left, right | previous or next, no wrap | along the cards |
+| Down | hides arrows and dots, stays | back to the dock |
+| Back (Menu) | back to the dock app | back to the dock app |
+
+An app with no top shelf shows a still picture of its own.
+
