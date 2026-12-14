@@ -28,6 +28,7 @@ if [ -f "$state.screensaver_components" ]; then
 fi
 
 on shell settings delete global hearth_remote_button >/dev/null
+on shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService >/dev/null
 on uninstall tv.hearth.launcher
 rm -f "$state.accessibility_enabled" "$state.screensaver_components"
 echo "Hearth is removed. Press Home for Google TV."

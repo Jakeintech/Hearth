@@ -55,6 +55,17 @@ To update later: `git pull`, then step 3 again.
     adb install -r app/build/outputs/apk/release/app-release.apk
     adb shell cmd package compile -m speed -f tv.hearth.launcher    # or it stutters
 
+**Now playing** (optional): a frosted card with the song, artwork and progress, on Home and in Control
+Center, while something is playing. Press Up to reach it; OK pauses, left and right skip, holding OK
+opens the app.
+
+    scripts/install.sh <serial> --now-playing
+
+Android only tells an app what is playing if it has **notification access**, so this gives Hearth that.
+Hearth asks Android to send it no notifications (`disabled_filter_types` in the manifest, which you
+can check) and has no code that reads one. To take it away:
+`adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService`.
+
 **A spare remote button** (a TV maker's own, say) can open any app, once the Home button service is on:
 
     scripts/install.sh <serial> --button 4184=com.example.app

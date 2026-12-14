@@ -1,5 +1,7 @@
 package tv.hearth.launcher.home
 
+import tv.hearth.launcher.now.NowSource
+import tv.hearth.launcher.now.NowPlaying
 import tv.hearth.launcher.shelf.readPosters
 import tv.hearth.launcher.shelf.openIntent
 import tv.hearth.launcher.shelf.Poster
@@ -123,6 +125,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         settings.wallpaper = name
         reload()
     }
+
+    /** What is playing, where the owner has let Hearth see it. */
+    var now by mutableStateOf<NowPlaying?>(null)
+        private set
+
+    private val nowSource = NowSource(application) { now = it }
+
+    fun showNow(playing: NowPlaying?) {
+        now = playing
+    }
+
+    fun watchNow() = nowSource.start()
+
+    fun stopWatchingNow() = nowSource.stop()
+
+    override fun onCleared() = nowSource.stop()
 
     /** What apps offer to show above the dock, by package. */
     var posters by mutableStateOf<Map<String, List<Poster>>>(emptyMap())

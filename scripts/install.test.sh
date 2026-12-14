@@ -36,6 +36,12 @@ grep -q "shell pm grant tv.hearth.launcher android.permission.READ_TV_LISTINGS" 
 
 ./install.sh tv1 --nonsense >/dev/null 2>&1 && fail "accepted an unknown option"
 ./install.sh tv1 --aerial-screensaver >/dev/null 2>&1 && fail "chose a screensaver that is not installed"
+listener=tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService
+grep -q "allow_listener" "$work/calls" && fail "asked for notification access unasked"
+./install.sh tv1 --now-playing >/dev/null || fail "now playing"
+grep -q "shell cmd notification allow_listener $listener" "$work/calls" || fail "did not allow now playing"
+./uninstall.sh tv1 >/dev/null || fail "uninstall after now playing"
+grep -q "shell cmd notification disallow_listener $listener" "$work/calls" || fail "left notification access behind"
 ./install.sh tv1 --button >/dev/null 2>&1 && fail "accepted a button without an app"
 ./install.sh tv1 --button '1=a;reboot' >/dev/null 2>&1 && fail "passed a command through to the TV"
 ./install.sh tv1 --button 4184=com.example.globe >/dev/null || fail "button"

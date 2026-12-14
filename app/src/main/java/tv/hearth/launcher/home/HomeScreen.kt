@@ -1,5 +1,7 @@
 package tv.hearth.launcher.home
 
+import tv.hearth.launcher.now.NowCard
+import tv.hearth.launcher.now.NowPlaying
 import java.io.File
 import tv.hearth.launcher.shelf.PosterImages
 import tv.hearth.launcher.shelf.shelfStyle
@@ -200,6 +202,16 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val plain = remember { ImageBitmap(1, 1).also { Canvas(it).drawRect(0f, 0f, 1f, 1f, Paint().apply { color = GridShelf }) } }
     val clock = remember { FocusRequester() }
     var onClock by remember { mutableStateOf(false) }
+    val playing = model.now
+    val nowRequester = remember { FocusRequester() }
+    var onNow by remember { mutableStateOf(false) }
+    // The card went from under the focus: back to the app.
+    LaunchedEffect(playing == null) {
+        if (playing == null && onNow) {
+            onNow = false
+            runCatching { requesters[model.state.focused]?.requestFocus() }
+        }
+    }
 
     // Home was pressed, or has its first apps: back to the top, on the first of them.
     LaunchedEffect(state.dock.isNotEmpty(), homePresses) {
@@ -224,7 +236,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         if (full) {
             wantsFull = false
             runCatching { requesters[state.focused]?.requestFocus() }
-        } else if (onShelf) {
+        } else if (onShelf || onNow) {
             runCatching { requesters[state.focused]?.requestFocus() }
         } else if (onClock || state.focused != state.dock.firstOrNull()?.key) {
             runCatching { first.requestFocus() }
@@ -237,6 +249,17 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     fun arrow(dir: Dir) {
         fun focusCard(i: Int) = runCatching { cards[i]?.requestFocus() }
         fun focusTile() = runCatching { requesters[state.focused]?.requestFocus() }
+        fun focusTop() = runCatching { if (playing != null) nowRequester.requestFocus() else clock.requestFocus() }
+        if (onNow) {
+            // Left and right skip, as the arrows drawn on the card say.
+            when (dir) {
+                Dir.Left -> playing?.controls?.previous()
+                Dir.Right -> playing?.controls?.next()
+                Dir.Up -> runCatching { clock.requestFocus() }
+                Dir.Down -> if (style == ShelfStyle.Row) focusCard(card) else focusTile()
+            }
+            return
+        }
         if (full) {
             when (dir) {
                 Dir.Left -> { chrome = true; if (card > 0) card-- }
@@ -248,13 +271,14 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         }
         if (onClock) {
             if (dir == Dir.Down) if (style == ShelfStyle.Row) focusCard(card) else focusTile()
+            if (dir == Dir.Left && playing != null) runCatching { nowRequester.requestFocus() }
             return
         }
         if (onShelf) {
             when (dir) {
                 Dir.Left -> if (card > 0) focusCard(card - 1)
                 Dir.Right -> if (card < shelf.lastIndex) focusCard(card + 1)
-                Dir.Up -> runCatching { clock.requestFocus() }
+                Dir.Up -> focusTop()
                 Dir.Down -> focusTile()
             }
             return
@@ -266,7 +290,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             when (style) {
                 ShelfStyle.Carousel -> { chrome = true; wantsFull = true }
                 ShelfStyle.Row -> focusCard(card.coerceAtMost(shelf.lastIndex))
-                ShelfStyle.None -> runCatching { clock.requestFocus() }
+                ShelfStyle.None -> focusTop()
             }
         }
     }
@@ -330,11 +354,20 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             }
         }
         Clock(
+            playing,
             Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 26.dp)
                 .graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
                 .focusRequester(clock)
                 .onFocusChanged { onClock = it.hasFocus },
         )
+        if (playing != null) {
+            NowCard(
+                playing, 300.dp, nowRequester,
+                Modifier.align(Alignment.TopStart).padding(start = 26.dp, top = 16.dp)
+                    .graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
+                    .onFocusChanged { onNow = it.hasFocus },
+            )
+        }
         val owner = pictured?.key
         if (full && owner != null) {
             FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, pictured?.label.orEmpty(), stage, onOpen = { model.openPoster(owner, it) })
@@ -387,7 +420,7 @@ private val GridShelf = Color(0xFF454549)
 
 /** The time, top right, as on tvOS. It opens the control panel. */
 @Composable
-private fun Clock(modifier: Modifier) {
+private fun Clock(playing: NowPlaying?, modifier: Modifier) {
     val context = LocalContext.current
     val time by produceState("") {
         while (true) {
@@ -396,7 +429,7 @@ private fun Clock(modifier: Modifier) {
         }
     }
     var open by remember { mutableStateOf(false) }
-    if (open) ControlPanel(time, onClose = { open = false })
+    if (open) ControlPanel(time, playing, onClose = { open = false })
     Pressable(
         onClick = { open = true },
         // The panel shows the time itself.

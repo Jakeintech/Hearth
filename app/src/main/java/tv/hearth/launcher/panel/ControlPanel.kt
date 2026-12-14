@@ -1,5 +1,7 @@
 package tv.hearth.launcher.panel
 
+import tv.hearth.launcher.now.NowPlaying
+import tv.hearth.launcher.now.NowCard
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
@@ -56,7 +58,7 @@ private val Plate = Color(0xE63A3A40)
  * beside and below it. Its own window keeps focus inside and lets Back close it.
  */
 @Composable
-fun ControlPanel(time: String, onClose: () -> Unit) {
+fun ControlPanel(time: String, playing: NowPlaying?, onClose: () -> Unit) {
     val context = LocalContext.current
     val items = remember { panelItems(systemItems(context) + passthroughInputs(context)) { resolves(context, it) } }
     val first = remember { FocusRequester() }
@@ -76,6 +78,7 @@ fun ControlPanel(time: String, onClose: () -> Unit) {
                 horizontalAlignment = Alignment.End,
             ) {
                 BasicText(time, Modifier.padding(end = 14.dp, bottom = 6.dp), style = Type.SmallClock.copy(fontSize = 15.sp))
+                if (playing != null) NowCard(playing, Panel, requester = null)
                 val layout = panelLayout(items)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space)) {
                     layout.large?.let { item -> LargeTile(item, first) { open(item) } }

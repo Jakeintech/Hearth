@@ -73,9 +73,13 @@ class HomeActivity : ComponentActivity() {
         main.postDelayed(healthy, HEALTHY_AFTER_MILLIS)
         // Settings may have changed the row length, the wallpaper or what is hidden.
         model.reload()
+        // What was watched since, and how far.
+        model.loadPosters()
+        model.watchNow()
     }
 
     override fun onPause() {
+        model.stopWatchingNow()
         main.removeCallbacks(healthy)
         super.onPause()
     }

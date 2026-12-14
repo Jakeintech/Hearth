@@ -199,4 +199,28 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionUp))
         await { rule.onNodeWithText("Resume") }
     }
+
+    @Test fun nowPlaying_isReachedFromTheTop_skipsPausesAndIsLeftAgain() {
+        val calls = mutableListOf<String>()
+        val controls = object : tv.hearth.launcher.now.Controls {
+            override fun playPause() { calls += "playPause" }
+            override fun next() { calls += "next" }
+            override fun previous() { calls += "previous" }
+            override fun open() { calls += "open" }
+        }
+        rule.runOnIdle {
+            model.showNow(tv.hearth.launcher.now.NowPlaying("p", "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls))
+        }
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp))
+        assertFocus("Now playing: A song")
+        press(listOf(Key.DirectionRight, Key.DirectionLeft, Key.DirectionCenter))
+        assertEquals(listOf("next", "previous", "playPause"), calls)
+        press(listOf(Key.DirectionUp))
+        assertFocus("Control Center")
+        press(listOf(Key.DirectionLeft))
+        assertFocus("Now playing: A song")
+        press(listOf(Key.DirectionDown))
+        assertFocus("a1")
+    }
 }

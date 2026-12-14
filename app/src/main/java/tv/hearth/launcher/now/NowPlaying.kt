@@ -1,0 +1,49 @@
+package tv.hearth.launcher.now
+
+import android.graphics.Bitmap
+
+/** What the remote can ask of whatever is playing. */
+interface Controls {
+    fun playPause()
+    fun next()
+    fun previous()
+    fun open()
+}
+
+data class NowPlaying(
+    val packageName: String,
+    val title: String,
+    val artist: String,
+    val art: Bitmap?,
+    /** Where the picture is, for an app that gives an address rather than the picture. */
+    val artUrl: String?,
+    val playing: Boolean,
+    val positionMillis: Long,
+    /** When [positionMillis] was true, in milliseconds since the TV started. */
+    val updatedAt: Long,
+    val speed: Float,
+    val durationMillis: Long?,
+    val controls: Controls,
+)
+
+/** One app's session, as far as choosing between them goes. */
+data class Session(val packageName: String, val playing: Boolean, val paused: Boolean, val title: String?, val idleMillis: Long)
+
+private const val PAUSED_STAYS_MILLIS = 10 * 60_000L
+
+/**
+ * Which session to show: the one playing; else one paused that was already showing or was paused a
+ * short while ago. A film paused this morning is not "now playing".
+ */
+fun chooseSession(sessions: List<Session>, shown: String?): Int? {
+    val named = sessions.withIndex().filter { !it.value.title.isNullOrBlank() }
+    return (
+        named.firstOrNull { it.value.playing }
+            ?: named.firstOrNull { it.value.paused && (it.value.packageName == shown || it.value.idleMillis < PAUSED_STAYS_MILLIS) }
+        )?.index
+}
+
+fun positionAt(position: Long, updatedAt: Long, speed: Float, playing: Boolean, duration: Long?, now: Long): Long {
+    val moved = if (playing) position + ((now - updatedAt) * speed).toLong() else position
+    return moved.coerceIn(0, duration ?: Long.MAX_VALUE)
+}
