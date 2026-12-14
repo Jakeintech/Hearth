@@ -21,6 +21,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,7 +93,8 @@ import tv.hearth.launcher.ui.smoothBackground
 private val ShelfSide = 20.dp
 private val Side = 45.dp
 private val Gap = 24.dp
-private val ShelfTop = 393.dp
+/** Where the dock's shelf ends at rest, whatever the tiles' height. */
+private val ShelfBottom = 506.dp
 private val ShelfPadding = 19.dp
 /** At rest the first grid row peeks a little higher than it sits once scrolled, as on tvOS. */
 private val RestLift = 15.dp
@@ -166,6 +168,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
 
     val home = state.dock + state.rows.flatten()
     val tileHeight = tileWidth * 3 / 5
+    val shelfTop = ShelfBottom - tileHeight - ShelfPadding * 2
     val row = home.indexOfFirst { it.key == state.focused }.coerceAtLeast(0) / model.columns
     var target by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(row, model.columns) { target = scrollFor(row, target, tileHeight.value) }
@@ -180,6 +183,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
 
     // Home was pressed, or has its first apps: back to the top, on the first of them.
     LaunchedEffect(state.dock.isNotEmpty(), homePresses) {
+        menuFor = null
+        model.closeFolder()
         if (state.dock.isNotEmpty()) {
             target = 0f
             runCatching { first.requestFocus() }
@@ -252,7 +257,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                 .graphicsLayer { translationY = -scrolled.value.dp.toPx() },
         ) {
-            Box(Modifier.fillMaxWidth().height(ShelfTop), contentAlignment = Alignment.BottomStart) {
+            Box(Modifier.fillMaxWidth().height(shelfTop), contentAlignment = Alignment.BottomStart) {
                 val owner = pictured?.key
                 if (shelf.isNotEmpty() && owner != null) {
                     Shelf(
@@ -418,7 +423,16 @@ private fun TileRow(tiles: Tiles, apps: List<AppEntry>, modifier: Modifier, firs
 @Composable
 private fun FolderDialog(tiles: Tiles, name: String, apps: List<AppEntry>, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val model = tiles.model
+    var place by remember { mutableIntStateOf(0) }
+    val at = apps.indexOfFirst { it.key == model.folderFocus }
+    if (at >= 0) place = at
+    // On opening, and whenever its apps move or one goes: focus on the moved tile, or the same place.
+    LaunchedEffect(apps.map { it.key }, model.moving) {
+        withFrameNanos { }
+        val target = model.moving ?: apps.getOrNull(place.coerceAtMost(apps.lastIndex))?.key
+        runCatching { tiles.requesters[target]?.requestFocus() ?: first.requestFocus() }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.moveKeys(tiles.model), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(name, Modifier.padding(bottom = 18.dp), style = Type.LargeTitle)

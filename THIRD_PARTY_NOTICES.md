@@ -1,6 +1,7 @@
 # Third-party notices
 
-Parts of Hearth are adapted from the projects below. Adapted files say so in their first line.
+Parts of Hearth are adapted from the projects below. Adapted files say so in their first line: `apps/LayoutStore.kt`,
+`ui/Theme.kt`, `ui/Pressable.kt` and `ui/SmoothCorners.kt`.
 
 ## Aerial — https://github.com/pengchujin/aerial-tv (commit 202f9d0)
 

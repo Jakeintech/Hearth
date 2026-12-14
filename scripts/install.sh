@@ -1,32 +1,59 @@
 #!/bin/sh
-# Installs Hearth on one TV. With --home, the Home button opens Hearth too.
+# Installs Hearth on one TV.
+#   --home                the Home button opens Hearth
+#   --aerial-screensaver  Aerial Views (installed from the Play Store first) is the screensaver
 set -eu
+usage() { echo "usage: $0 <serial> [--home] [--aerial-screensaver]   (find the serial with: adb devices)" >&2; exit 2; }
 serial=${1:-}
-[ -n "$serial" ] || { echo "usage: $0 <serial> [--home]   (find the serial with: adb devices)" >&2; exit 2; }
+[ -n "$serial" ] || usage
+shift
+home='' aerial=''
+for option in "$@"; do
+  case $option in
+    --home) home=1 ;;
+    --aerial-screensaver) aerial=1 ;;
+    *) usage ;;
+  esac
+done
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 adb=${ADB:-adb}
-apk=${APK:-$root/app/build/outputs/apk/release/app-release.apk}
-[ -f "$apk" ] || (cd "$root" && ./gradlew assembleRelease)
-"$adb" -s "$serial" install -r "$apk"
-# A sideloaded app starts out half-interpreted, which on a TV is the difference between stutter and smooth.
-"$adb" -s "$serial" shell cmd package compile -m speed -f tv.hearth.launcher >/dev/null
-[ "${2:-}" = "--home" ] || exit 0
-
-get() { "$adb" -s "$serial" shell settings get secure "$1" | tr -d '\r'; }
-ours=tv.hearth.launcher/tv.hearth.launcher.home.HomeKeyService
-services=$(get enabled_accessibility_services)
-# Remember how accessibility was before the first change, for uninstall.sh.
+on() { "$adb" -s "$serial" "$@"; }
+get() { on shell settings get secure "$1" | tr -d '\r'; }
+# Remember how a setting was before the first change, for uninstall.sh.
 dir=${STATE_DIR:-$root/.hearth-undo}
 state=$dir/$(printf %s "$serial" | tr -c 'A-Za-z0-9._-' _)
-mkdir -p "$dir"
-[ -f "$state" ] || get accessibility_enabled > "$state"
-case ":$services:" in
-  *":$ours:"*) ;;
-  ::|:null:) services=$ours ;;
-  *) services=$services:$ours ;;
-esac
-# A TV only starts the service of an app that has been opened once.
-"$adb" -s "$serial" shell am start -n tv.hearth.launcher/.HomeActivity >/dev/null
-"$adb" -s "$serial" shell settings put secure enabled_accessibility_services "$services"
-"$adb" -s "$serial" shell settings put secure accessibility_enabled 1
-echo "Press Home on the remote. Hearth should open."
+remember() { mkdir -p "$dir"; [ -f "$state.$1" ] || get "$1" > "$state.$1"; }
+
+apk=${APK:-$root/app/build/outputs/apk/release/app-release.apk}
+# Without APK set, build from what is checked out, so an old build is never installed by mistake.
+[ -n "${APK:-}" ] || (cd "$root" && ./gradlew assembleRelease)
+on install -r "$apk"
+# A sideloaded app starts out half-interpreted, which on a TV is the difference between stutter and smooth.
+on shell cmd package compile -m speed -f tv.hearth.launcher >/dev/null
+# Lets Hearth read the posters apps publish. Turn them off in Hearth's own settings.
+on shell pm grant tv.hearth.launcher android.permission.READ_TV_LISTINGS
+
+if [ -n "$aerial" ]; then
+  on shell pm list packages com.neilturner.aerialviews | grep -q aerialviews || {
+    echo "Aerial Views is not on the TV yet: install it from the Play Store, then run this again." >&2; exit 1; }
+  remember screensaver_components
+  on shell settings put secure screensaver_components com.neilturner.aerialviews/.ui.screensaver.DreamActivity
+  echo "Aerial Views is the screensaver."
+fi
+
+if [ -n "$home" ]; then
+  ours=tv.hearth.launcher/tv.hearth.launcher.home.HomeKeyService
+  services=$(get enabled_accessibility_services)
+  remember accessibility_enabled
+  case ":$services:" in
+    *":$ours:"*) ;;
+    ::|:null:) services=$ours ;;
+    *) services=$services:$ours ;;
+  esac
+  # A TV only starts the service of an app that has been opened once.
+  on shell am start -n tv.hearth.launcher/.HomeActivity >/dev/null
+  on shell settings put secure enabled_accessibility_services "$services"
+  on shell settings put secure accessibility_enabled 1
+  echo "Press Home on the remote. Hearth should open."
+fi

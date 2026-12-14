@@ -67,3 +67,10 @@ Kotlin and Jetpack Compose, one app module, minimum Android version, package
 - Agree a time with the owner before changing the Home button.
 - Unproven, so spike first: taking over Home on this TV, switching inputs from a
   third-party app, and glass performance.
+
+## Change, 2026-12-14: posters
+
+The owner asked for apps' artwork on the home screen, as tvOS shows it, and accepted what it takes.
+Hearth now holds `READ_TV_LISTINGS` (to read what apps publish to the TV) and `INTERNET` (only to fetch
+those pictures, over https). This replaces the earlier "no INTERNET permission". Posters can be turned
+off, which stops all network use. No other permission or connection was added.

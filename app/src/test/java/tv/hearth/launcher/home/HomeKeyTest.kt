@@ -34,4 +34,8 @@ class HomeKeyTest {
     fun canOpenHome_afterAReboot_forgetsOldTimes() {
         assertTrue(canOpenHome(requestedAt = 90_000, resumedAt = 500, now = 5_000))
     }
+
+    @Test fun canOpenHome_aResumeFromBeforeTheReboot_answersNothing() {
+        assertFalse(canOpenHome(requestedAt = 3_600_000, resumedAt = 360_000_000, now = 3_610_000))
+    }
 }

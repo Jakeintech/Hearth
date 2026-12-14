@@ -5,65 +5,103 @@ A tvOS-inspired home screen for Google TV and Android TV.
 ![The screensaver](docs/images/screensaver.jpg)
 ![Hearth settings](docs/images/settings.jpg)
 
-- A large backdrop for the app in focus, a glass top row, and a grid below it, scrolling as tvOS does.
+- A large backdrop for the app in focus, a glass top row and a grid below, scrolling as tvOS does.
+- Posters from your apps above the top row. Press Up into them and OK opens the film or show.
 - Back returns to the first app, and from there starts the screensaver.
 - Hold OK on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
 - Control Center from the clock: screensaver, network, sound, inputs and settings.
-- A screensaver with public-domain photographs from orbit.
 
-It is new. It has been developed on an emulator and tried only briefly on one TV (a TCL Google TV on
-Android 14), where 95% of frames while scrolling took 24 ms or less, against 46 ms for Google TV's own
-home screen under the same button presses.
+It is new. It has been tried on one TV (a TCL Google TV on Android 14), where 95% of frames while
+scrolling took 24 ms or less, against 46 ms for Google TV's own home screen under the same button presses.
 
-## What it can and cannot do to your TV
+## Set it up
 
-- **No internet permission.** It cannot send anything anywhere.
-- It asks for one permission, `REQUEST_DELETE_PACKAGES`, so that "Uninstall" can open the system's own
-  confirmation.
-- The optional Home button service sees only the Home key and reads nothing on screen.
-- No ads, analytics, updater, web server or ADB client.
+You need a computer on the same network as the TV, [JDK 17](https://adoptium.net) and the
+[Android SDK](https://developer.android.com/studio) (Android Studio includes both). Set `ANDROID_HOME`
+to the SDK folder if Android Studio has not already.
 
-Check it yourself; the build does the same on every push:
+1. **On the TV, allow your computer in.** Settings, System, About, press OK on "Android TV OS build"
+   seven times. Then in Settings, System, Developer options, turn on USB debugging (and Wireless
+   debugging, if it is listed).
+2. **Connect.** The TV's address is under Settings, Network.
+
+       adb connect <tv address>
+       adb devices                 # the first column is the serial
+
+   Say yes to the question that appears on the TV.
+3. **Install.**
+
+       git clone https://github.com/Jakeintech/Hearth && cd Hearth
+       scripts/install.sh <serial> --home
+
+   This builds the app, installs it, compiles it on the TV so that it runs smoothly, allows it to
+   read the posters your apps publish, and makes the Home button open it.
+4. **Press Home** on the remote.
+5. **Moving video screensaver (optional).** On the TV, install
+   [Aerial Views](https://play.google.com/store/apps/details?id=com.neilturner.aerialviews) from the
+   Play Store, then:
+
+       scripts/install.sh <serial> --aerial-screensaver
+
+To update later: `git pull`, then step 3 again.
+
+### If you install the APK by hand instead
+
+    ./gradlew assembleRelease
+    adb install -r app/build/outputs/apk/release/app-release.apk
+    adb shell cmd package compile -m speed -f tv.hearth.launcher    # or it stutters
+
+Hearth asks for the posters permission the first time it opens. For the Home button, turn on
+"Hearth Home button" under the TV's Accessibility settings.
+
+## What to expect
+
+- **After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service and Home
+  goes back to Google TV.** There is no fix yet. See [device notes](docs/device-notes.md).
+- Do not disable Google's launcher to work around it: on a TCL this can leave the remote unable to
+  reach Settings.
+- Posters are only what each app chooses to publish. On the test TV Netflix published only
+  "continue watching", while Apple TV, Disney+, Prime Video, YouTube and Tubi published recommendations.
+- Hearth's own screensaver shows photographs. Starting it from Control Center works; setting it as the
+  TV's system screensaver has not been tested.
+- Switching HDMI inputs from Control Center has not been tested.
+
+## What it can and cannot do
+
+| Permission | What for |
+|---|---|
+| `READ_TV_LISTINGS` | Read the posters other apps publish for the home screen |
+| `INTERNET` | Fetch those posters' pictures, over https, from the addresses the apps gave |
+| `REQUEST_DELETE_PACKAGES` | Let "Uninstall" open the system's own confirmation |
+
+- Turn posters off (Control Center, Hearth, Posters from apps) and Hearth uses no network at all.
+- The network is used in one file, `shelf/PosterImages.kt`. No analytics, ads, updater, web server or
+  ADB client.
+- The optional Home button service is handed the remote's key presses, as any such service is. It acts
+  only on Home, reads nothing on screen, and stores and sends nothing.
+
+The build fails if any other permission appears. Check an APK yourself:
 
     aapt2 dump permissions app-release.apk | scripts/check-permissions.sh
-
-## Install
-
-You need JDK 17, the Android SDK, and [ADB debugging](https://developer.android.com/studio/command-line/adb#Enabling) on the TV.
-
-    adb connect <tv address>
-    adb devices                       # note the serial
-    scripts/install.sh <serial>           # just the app
-    scripts/install.sh <serial> --home    # and make Home open it
-
-The APK is signed with your own machine's debug key.
-
-**After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service and Home goes
-back to Google TV.** There is no fix yet. See [docs/device-notes.md](docs/device-notes.md).
-
-Do not disable Google's launcher to work around it: on a TCL this can leave the remote unable to reach
-Settings.
 
 ## Undo
 
     scripts/uninstall.sh <serial>
 
-Or on the TV: Settings, Accessibility, turn off "Hearth Home button"; then Apps, Hearth, Uninstall.
+This gives back the Home button and your old screensaver and removes Hearth. Or on the TV: Settings,
+Accessibility, turn off "Hearth Home button"; then Apps, Hearth, Uninstall.
 
-## Backdrops
+## Make it yours
 
-Each app gets a backdrop made from its own icon. To use your own picture for one app, hold OK on it and
-choose "Change backdrop". For one picture behind everything, open Control Center, Hearth, Wallpaper.
-
-## Video screensavers
-
-Hearth's screensaver shows photographs. For moving aerial footage, set
-[Aerial Views](https://github.com/theothernt/AerialViews) as the TV's screensaver.
+- **Your own picture for one app:** hold OK on it, "Change backdrop". Or copy `<package>.jpg` into the
+  app's `backdrops` folder from a computer.
+- **One picture behind everything:** Control Center, Hearth, Wallpaper.
+- **Icons per row, top row, hidden apps:** Control Center, Hearth.
 
 ## Credits
 
-Parts are adapted from MIT-licensed launchers: [notices](THIRD_PARTY_NOTICES.md). Photographs:
-[NASA](docs/CREDITS.md). Type: [Inter](https://rsms.me/inter/).
+Parts are adapted from [Aerial](https://github.com/pengchujin/aerial-tv) (MIT):
+[notices](THIRD_PARTY_NOTICES.md). Photographs: [NASA](docs/CREDITS.md). Type: [Inter](https://rsms.me/inter/).
 
 ## Support
 
@@ -71,4 +109,4 @@ Parts are adapted from MIT-licensed launchers: [notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 
-MIT. Not affiliated with or endorsed by Apple, Google, NASA or TCL.
+MIT. Not affiliated with or endorsed by Apple, Google, NASA, TCL or any app shown on your TV.

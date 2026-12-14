@@ -1,20 +1,32 @@
 #!/bin/sh
-# Gives the Home button back and removes Hearth. Other accessibility services are left alone.
+# Gives the Home button and screensaver back and removes Hearth. Other accessibility services are left alone.
 set -eu
 serial=${1:-}
 [ -n "$serial" ] || { echo "usage: $0 <serial>   (find the serial with: adb devices)" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 adb=${ADB:-adb}
-get() { "$adb" -s "$serial" shell settings get secure "$1" | tr -d '\r'; }
+on() { "$adb" -s "$serial" "$@"; }
+get() { on shell settings get secure "$1" | tr -d '\r'; }
+state=${STATE_DIR:-$root/.hearth-undo}/$(printf %s "$serial" | tr -c 'A-Za-z0-9._-' _)
 
 rest=$(get enabled_accessibility_services | tr ':' '\n' | grep -v '^tv\.hearth\.launcher/' | grep -v '^null$' | paste -sd: -)
 if [ -n "$rest" ]; then
-  "$adb" -s "$serial" shell settings put secure enabled_accessibility_services "$rest"
+  on shell settings put secure enabled_accessibility_services "$rest"
 else
-  "$adb" -s "$serial" shell settings delete secure enabled_accessibility_services >/dev/null
-  state=${STATE_DIR:-$root/.hearth-undo}/$(printf %s "$serial" | tr -c 'A-Za-z0-9._-' _)
-  was=$(cat "$state" 2>/dev/null || echo 0)
-  [ "$was" = 1 ] || "$adb" -s "$serial" shell settings put secure accessibility_enabled 0
+  on shell settings delete secure enabled_accessibility_services >/dev/null
+  was=$(cat "$state.accessibility_enabled" 2>/dev/null || echo 0)
+  [ "$was" = 1 ] || on shell settings put secure accessibility_enabled 0
 fi
-"$adb" -s "$serial" uninstall tv.hearth.launcher
+
+if [ -f "$state.screensaver_components" ]; then
+  was=$(cat "$state.screensaver_components")
+  if [ "$was" = null ] || [ -z "$was" ]; then
+    on shell settings delete secure screensaver_components >/dev/null
+  else
+    on shell settings put secure screensaver_components "$was"
+  fi
+fi
+
+on uninstall tv.hearth.launcher
+rm -f "$state.accessibility_enabled" "$state.screensaver_components"
 echo "Hearth is removed. Press Home for Google TV."

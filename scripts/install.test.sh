@@ -9,6 +9,7 @@ cat > "$work/adb" <<'FAKE'
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls"
 shift 2 # -s <serial>
+if [ "$1 $2 $3" = "shell pm list" ]; then cat "$dir/packages" 2>/dev/null; exit 0; fi
 [ "$1 $2" = "shell settings" ] || exit 0
 file="$dir/settings/$5"
 case $3 in
@@ -30,6 +31,19 @@ value() { cat "$work/settings/$1" 2>/dev/null || echo unset; }
 grep -q "install -r" "$work/calls" || fail "did not install"
 grep -q "shell cmd package compile -m speed -f tv.hearth.launcher" "$work/calls" || fail "did not compile ahead of time"
 [ "$(value enabled_accessibility_services)" = unset ] || fail "changed Home without --home"
+grep -q "shell pm grant tv.hearth.launcher android.permission.READ_TV_LISTINGS" "$work/calls" || fail "did not allow posters"
+[ "$(value screensaver_components)" = unset ] || fail "changed the screensaver unasked"
+
+./install.sh tv1 --nonsense >/dev/null 2>&1 && fail "accepted an unknown option"
+./install.sh tv1 --aerial-screensaver >/dev/null 2>&1 && fail "chose a screensaver that is not installed"
+echo package:com.neilturner.aerialviews > "$work/packages"
+echo stock/.Dream > "$work/settings/screensaver_components"
+./install.sh tv1 --aerial-screensaver >/dev/null || fail "aerial screensaver"
+./install.sh tv1 --aerial-screensaver >/dev/null
+[ "$(value screensaver_components)" = com.neilturner.aerialviews/.ui.screensaver.DreamActivity ] || fail "screensaver not set"
+./uninstall.sh tv1 >/dev/null || fail "uninstall after screensaver"
+[ "$(value screensaver_components)" = stock/.Dream ] || fail "screensaver not put back"
+rm -rf "$work/settings"/* "$work/state"
 
 echo other/.Service > "$work/settings/enabled_accessibility_services"
 ./install.sh tv1 --home >/dev/null || fail "install --home"
@@ -49,4 +63,5 @@ rm -rf "$work/settings"/* "$work/state"
 ./uninstall.sh tv1 >/dev/null
 [ "$(value enabled_accessibility_services)" = unset ] || fail "left a service behind"
 [ "$(value accessibility_enabled)" = 0 ] || fail "left accessibility on"
+[ -z "$(ls "$work/state" 2>/dev/null)" ] || fail "kept undo notes after uninstalling"
 echo PASS

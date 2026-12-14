@@ -16,7 +16,7 @@ private const val ANSWER_MILLIS = 3_000L
 /**
  * False once a request to open Home went unanswered, so that a broken Hearth never traps the
  * owner: Home then falls through to the system until Hearth next comes to the front. Times are
- * milliseconds since boot, so a request "from the future" is from before a reboot.
+ * milliseconds since boot, so a time "from the future" is from before a reboot.
  */
 fun canOpenHome(requestedAt: Long, resumedAt: Long, now: Long): Boolean =
-    requestedAt == 0L || requestedAt > now || resumedAt >= requestedAt || now - requestedAt < ANSWER_MILLIS
+    requestedAt == 0L || requestedAt > now || resumedAt in requestedAt..now || now - requestedAt < ANSWER_MILLIS

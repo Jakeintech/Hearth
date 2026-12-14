@@ -13,6 +13,8 @@ import tv.hearth.launcher.HomeActivity
 class HomeKeyService : AccessibilityService() {
     private var taking = false
 
+    fun onKeyEventForTest(event: KeyEvent) = onKeyEvent(event)
+
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val health = HomeHealth(this)
         // A press is decided once, on the way down, so that its release goes the same way.
@@ -27,7 +29,11 @@ class HomeKeyService : AccessibilityService() {
     private fun open(health: HomeHealth): Boolean {
         health.requested()
         return runCatching {
-            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // The category is how Home knows to go back to its first app.
+            startActivity(
+                Intent(this, HomeActivity::class.java).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }.isSuccess
     }
 

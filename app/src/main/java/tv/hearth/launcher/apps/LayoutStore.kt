@@ -23,11 +23,18 @@ class Arrangement(val home: List<AppEntry>, val folders: Map<String, List<AppEnt
 class LayoutStore(context: Context) {
     private val prefs = context.getSharedPreferences("layout", Context.MODE_PRIVATE)
 
-    private var order: List<String> =
-        prefs.getString("order", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
-    private var hidden: Set<String> = prefs.getStringSet("hidden", null)?.toSet() ?: emptySet()
-    private var folders: Map<String, Folder> = readFolders(prefs.getString("folders", null))
-    private var initialized = prefs.getBoolean("initialized", false)
+    private var order: List<String> = emptyList()
+    private var hidden: Set<String> = emptySet()
+    private var folders: Map<String, Folder> = emptyMap()
+    private var initialized = false
+
+    /** Read again before every use: Settings and Home each hold a store over the same preferences. */
+    private fun load() {
+        order = prefs.getString("order", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        hidden = prefs.getStringSet("hidden", null)?.toSet() ?: emptySet()
+        folders = readFolders(prefs.getString("folders", null))
+        initialized = prefs.getBoolean("initialized", false)
+    }
 
     /**
      * Home in the user's order. Newly installed apps join at the end; [folderTile] makes the tile
@@ -35,6 +42,7 @@ class LayoutStore(context: Context) {
      * those shows no tile, but keeps its apps for when they come back.
      */
     fun arrange(all: List<AppEntry>, folderTile: (Folder, List<AppEntry>) -> AppEntry): Arrangement {
+        load()
         val byKey = all.associateBy { it.key }
         if (!initialized) {
             order = all.sortedWith(byLabel).map { it.key }
@@ -55,20 +63,29 @@ class LayoutStore(context: Context) {
         return Arrangement(home, contents, inAnyOrder.mapNotNull(byKey::get).filter { it.key in hidden })
     }
 
-    fun folders(): List<Folder> = order.mapNotNull(::folderOf)
+    fun folders(): List<Folder> {
+        load()
+        return order.mapNotNull(::folderOf)
+    }
 
     /** The folder [key] is in, if any. */
-    fun folderHolding(key: String): Folder? = folders.values.firstOrNull { key in it.apps }
+    fun folderHolding(key: String): Folder? {
+        load()
+        return holding(key)
+    }
+
+    private fun holding(key: String): Folder? = folders.values.firstOrNull { key in it.apps }
 
     /**
      * Puts [key] into folder [id], at its end, or into a new folder called [newName] that takes
      * the app's place on Home. Returns the folder's id.
      */
     fun putInFolder(key: String, id: String?, newName: String): String {
+        load()
         val list = order.toMutableList()
         // A new folder takes the app's place, or sits beside the folder the app comes from.
         val at = list.indexOf(key).takeIf { it >= 0 }
-            ?: folderHolding(key)?.let { list.indexOf(it.key) + 1 }?.takeIf { it > 0 }
+            ?: holding(key)?.let { list.indexOf(it.key) + 1 }?.takeIf { it > 0 }
             ?: list.size
         takeOut(key, list)
         val folder = id?.let(folders::get)
@@ -87,7 +104,8 @@ class LayoutStore(context: Context) {
 
     /** Takes [key] out of its folder and puts it on Home just after the folder. */
     fun takeOutOfFolder(key: String) {
-        val folder = folderHolding(key) ?: return
+        load()
+        val folder = holding(key) ?: return
         val list = order.toMutableList()
         takeOut(key, list)
         val at = list.indexOf(folder.key)
@@ -99,8 +117,9 @@ class LayoutStore(context: Context) {
 
     /** Moves [key] onto the slot of [target] inside the folder that holds them both. */
     fun moveInFolder(key: String, target: String) {
+        load()
         if (key == target) return
-        val folder = folderHolding(key)?.takeIf { target in it.apps } ?: return
+        val folder = holding(key)?.takeIf { target in it.apps } ?: return
         val list = folder.apps.toMutableList()
         val from = list.indexOf(key)
         val to = list.indexOf(target)
@@ -111,6 +130,7 @@ class LayoutStore(context: Context) {
     }
 
     fun renameFolder(id: String, name: String) {
+        load()
         val folder = folders[id] ?: return
         folders = folders + (id to folder.copy(name = name))
         save()
@@ -118,6 +138,7 @@ class LayoutStore(context: Context) {
 
     /** Ungroups folder [id]: its apps take its place on Home, in the folder's order. */
     fun ungroup(id: String) {
+        load()
         val folder = folders[id] ?: return
         val list = order.toMutableList()
         val at = list.indexOf(folder.key)
@@ -146,6 +167,7 @@ class LayoutStore(context: Context) {
 
     /** Puts [key] first on Home, which is the first place in the dock. */
     fun pinToDock(key: String) {
+        load()
         val list = order.toMutableList()
         takeOut(key, list)
         list.add(0, key)
@@ -154,14 +176,15 @@ class LayoutStore(context: Context) {
         save()
     }
 
-    fun hide(key: String) { hidden = hidden + key; save() }
-    fun unhide(key: String) { hidden = hidden - key; save() }
+    fun hide(key: String) { load(); hidden = hidden + key; save() }
+    fun unhide(key: String) { load(); hidden = hidden - key; save() }
 
     /**
      * Moves [key] onto the slot of [target] among the visible tiles, shifting the ones in between,
      * the way tvOS reflows its grid while an app is being moved.
      */
     fun move(key: String, target: String) {
+        load()
         if (key == target) return
         val list = order.toMutableList()
         val from = list.indexOf(key)

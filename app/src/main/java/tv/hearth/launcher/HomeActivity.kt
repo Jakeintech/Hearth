@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -20,7 +22,12 @@ import tv.hearth.launcher.home.HomeScreen
 import tv.hearth.launcher.home.HomeViewModel
 import tv.hearth.launcher.ui.HearthTheme
 
+private const val HEALTHY_AFTER_MILLIS = 500L
+
 class HomeActivity : ComponentActivity() {
+    private val main = Handler(Looper.getMainLooper())
+    private val healthy = Runnable { HomeHealth(this).resumed() }
+
     private val askListings = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.loadPosters() }
 
     private val model: HomeViewModel by viewModels()
@@ -62,9 +69,15 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        HomeHealth(this).resumed()
+        // Recorded a moment later, so that a crash while the screen is first drawn does not count.
+        main.postDelayed(healthy, HEALTHY_AFTER_MILLIS)
         // Settings may have changed the row length, the wallpaper or what is hidden.
         model.reload()
+    }
+
+    override fun onPause() {
+        main.removeCallbacks(healthy)
+        super.onPause()
     }
 
     override fun onDestroy() {

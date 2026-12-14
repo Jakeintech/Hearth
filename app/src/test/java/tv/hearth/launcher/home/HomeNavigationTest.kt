@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -121,5 +122,26 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionUp))
         back()
         assertFocus("a1")
+    }
+
+    @Test fun fourPerRow_keepsTheDockOnTheScreen() {
+        tv.hearth.launcher.settings.HearthSettings(context).columns = 4
+        rule.runOnIdle { model.reload() }
+        rule.waitForIdle()
+        val bottom = rule.onNodeWithContentDescription("a1").getUnclippedBoundsInRoot().bottom
+        org.junit.Assert.assertTrue("dock bottom at $bottom", bottom.value <= 520f)
+    }
+
+    @Test fun insideAFolder_focusSurvivesRemovingTheFocusedApp() {
+        rule.runOnIdle {
+            model.addToFolder("a1", null, "Folder")
+            model.addToFolder("a2", model.folderChoices().first().key, "Folder")
+            model.launch(model.folderChoices().first().key)
+        }
+        rule.waitForIdle()
+        assertFocus("a1")
+        rule.runOnIdle { model.takeOutOfFolder("a1") }
+        rule.waitForIdle()
+        assertFocus("a2")
     }
 }

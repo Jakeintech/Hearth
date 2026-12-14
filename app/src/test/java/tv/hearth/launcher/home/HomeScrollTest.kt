@@ -22,4 +22,10 @@ class HomeScrollTest {
         assertEquals(556, scroll(2, 556))
         assertEquals(452, scroll(1, 556))
     }
+
+    /** Taller tiles (four a row) keep the dock's bottom where it was, so it never leaves the screen. */
+    @Test fun tallerTiles_scrollByTheSameRule() {
+        assertEquals(362, scrollFor(1, 0f, tileHeight = 120f).toInt())
+        assertEquals(386, scrollFor(2, 362f, tileHeight = 120f).toInt())
+    }
 }

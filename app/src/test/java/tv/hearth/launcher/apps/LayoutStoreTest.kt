@@ -76,4 +76,20 @@ class LayoutStoreTest {
         store.pinToDock("b")
         assertEquals(listOf("b", "c", "a"), store.keys("a", "b", "c"))
     }
+
+    /** Settings and Home each hold their own store over the same preferences. */
+    @Test fun aChangeByOneStore_isNotOverwrittenByAnother() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val apps = listOf(AppEntry("a", "a", ""), AppEntry("b", "b", ""))
+        fun LayoutStore.keys() = arrange(apps) { f, _ -> AppEntry(f.key, f.name, "") }.home.map { it.key }
+        val home = LayoutStore(context)
+        home.keys()
+        home.hide("a")
+        val settings = LayoutStore(context)
+        settings.keys()
+        settings.unhide("a")
+        assertEquals(listOf("a", "b"), home.keys())
+        settings.pinToDock("b")
+        assertEquals(listOf("b", "a"), home.keys())
+    }
 }

@@ -3,7 +3,8 @@ package tv.hearth.launcher.home
 /** From the dock's tile to the next row's, less the tile itself: the room for a name under it. */
 const val ROW_GAP = 55f
 
-private const val DOCK_TOP = 412f
+/** The dock tile's bottom at rest; taller tiles start higher, so it never leaves the screen. */
+private const val DOCK_BOTTOM = 487f
 private const val HIGHEST = 90f
 private const val LOWEST_BOTTOM = 451f
 private const val ARRIVE = 180f
@@ -16,7 +17,8 @@ private const val ARRIVE = 180f
  */
 fun scrollFor(row: Int, current: Float, tileHeight: Float): Float {
     if (row <= 0) return 0f
-    val top = DOCK_TOP + row * (tileHeight + ROW_GAP)
-    val from = if (current > 0f) current else DOCK_TOP + tileHeight + ROW_GAP - ARRIVE
+    val dock = DOCK_BOTTOM - tileHeight
+    val top = dock + row * (tileHeight + ROW_GAP)
+    val from = if (current > 0f) current else dock + tileHeight + ROW_GAP - ARRIVE
     return from.coerceIn(top - (LOWEST_BOTTOM - tileHeight), top - HIGHEST)
 }
