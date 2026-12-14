@@ -22,6 +22,7 @@ Frame time, 95th percentile, scrolling Home by `cmd input keyevent` every 250 ms
 | Hearth, fresh install | 125 |
 | Hearth, after lighter scrolling | 65 |
 | Hearth, compiled ahead of time (`cmd package compile -m speed -f`) | 24 |
+| Hearth with app posters (current) | 61 |
 | Google TV home | 46 |
 
 Returning to Hearth from another app took 57 to 74 ms. Memory: 58 MB. Do not measure with `input
