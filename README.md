@@ -2,21 +2,21 @@
 
 A tvOS-inspired home screen for Google TV and Android TV.
 
-![The screensaver](docs/images/screensaver.jpg)
-![Hearth settings](docs/images/settings.jpg)
+![Hearth's Home screen](docs/images/home.jpg)
 
-- A large backdrop for the app in focus, a glass top row and a grid below, scrolling as tvOS does.
-- Posters from your apps, shown the two ways tvOS shows them: full-screen art that Up opens wider, or
-  a row of large cards. OK opens the film or show. Where an app
-  says so, you also see the season and episode, how much is left, and a progress bar.
-- Back returns to the first app, and from there starts the screensaver: moving aerial video if
-  [Aerial Views](https://play.google.com/store/apps/details?id=com.neilturner.aerialviews) is
-  installed, otherwise Hearth's photographs.
-- Hold OK on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
-- Control Center from the clock: screensaver, network, sound, inputs and settings.
+## What it does
 
-It is new. It has been tried on one TV (a TCL Google TV on Android 14), where 95% of frames while
-scrolling took 24 ms or less, against 46 ms for Google TV's own home screen under the same button presses.
+- A large backdrop for the app in focus, a frosted top row and a grid below, scrolling as tvOS does.
+- **Posters from your apps**, the two ways tvOS shows them: full-screen art that Up opens wider, or a row
+  of large cards. Where an app says so: season and episode, time left, a progress bar. OK opens it.
+- **Control Center** from the clock: screensaver, network, sound, inputs and settings.
+- **Back** returns to the first app, and from there starts the screensaver.
+- **Hold OK** on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
+- Optional: a **now playing** card, a **spare remote button** that opens any app, and soft **sounds**.
+
+It is new, and has been tried on one TV: a TCL Google TV on Android 14. There, 95% of frames while
+scrolling took about 40 ms or less; Google TV's own home screen took about 30 ms. It is not yet as quick
+as we want.
 
 ## Set it up
 
@@ -41,37 +41,40 @@ to the SDK folder if Android Studio has not already.
    This builds the app, installs it, compiles it on the TV so that it runs smoothly, allows it to
    read the posters your apps publish, and makes the Home button open it.
 4. **Press Home** on the remote.
-5. **Moving video screensaver (optional).** On the TV, install
-   [Aerial Views](https://play.google.com/store/apps/details?id=com.neilturner.aerialviews) from the
-   Play Store, then:
 
-       scripts/install.sh <serial> --aerial-screensaver
+To update later: `git pull`, then step 3 again. An update can switch the Home button off, so keep
+`--home` on the command.
 
-To update later: `git pull`, then step 3 again.
+## Optional extras
 
-### If you install the APK by hand instead
+Each is one more run of the install script, and they can be combined.
 
-    ./gradlew assembleRelease
-    adb install -r app/build/outputs/apk/release/app-release.apk
-    adb shell cmd package compile -m speed -f tv.hearth.launcher    # or it stutters
+### Moving video screensaver
 
-**Now playing** (optional): a frosted card with the song, artwork and progress, on Home and in Control
-Center, while something is playing. Press Up to reach it; OK pauses, left and right skip, holding OK
-opens the app.
+On the TV, install [Aerial Views](https://play.google.com/store/apps/details?id=com.neilturner.aerialviews)
+from the Play Store (a separate open source app), then:
+
+    scripts/install.sh <serial> --aerial-screensaver
+
+It becomes the TV's screensaver, and Back on Hearth's first app plays it too. Without it Hearth shows its
+own still photographs.
+
+### Now playing
+
+A frosted card with the song, artwork and progress, on Home and in Control Center. Press Up to reach it;
+OK pauses, left and right skip, holding OK opens the app.
 
     scripts/install.sh <serial> --now-playing
 
 Android only tells an app what is playing if it has **notification access**, so this gives Hearth that.
-Hearth asks Android to send it no notifications (`disabled_filter_types` in the manifest, which you
-can check) and has no code that reads one. To take it away:
-`adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService`.
+Hearth asks Android to send it no notifications (`disabled_filter_types` in the manifest) and has no
+code that reads one. To take it away:
 
-**Sounds:** a soft loop while you move, a click for OK and a tone for Back. Turn them off under Sounds
-in Hearth's settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They were made
-with [ElevenLabs](https://elevenlabs.io) and are **not** covered by this project's MIT licence: see
-`THIRD_PARTY_NOTICES.md` before reusing them.
+    adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService
 
-**A spare remote button** (a TV maker's own, say) can open any app, once the Home button service is on:
+### A spare remote button
+
+A TV maker's own button, say, can open any app. It needs the Home button service (`--home`).
 
     scripts/install.sh <serial> --button 4184=com.example.app
 
@@ -79,36 +82,49 @@ with [ElevenLabs](https://elevenlabs.io) and are **not** covered by this project
 `adb logcat | grep keyCode=` and press it. To give the button back:
 `adb shell settings delete global hearth_remote_button`.
 
-Hearth asks for the posters permission the first time it opens. For the Home button, turn on
-"Hearth Home button" under the TV's Accessibility settings.
+### Sounds
 
-## What to expect
+A soft loop while you move, a click for OK and a tone for Back. Turn them off under Sounds in Hearth's
+settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They were made with
+[ElevenLabs](https://elevenlabs.io) and are **not** covered by this project's MIT licence: see
+[the notices](THIRD_PARTY_NOTICES.md) before reusing them.
 
-- **Updating Hearth can switch the Home button off** on some TVs (seen on the TCL). Run
-  `scripts/install.sh <serial> --home` again.
-- **After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service and Home
-  goes back to Google TV.** There is no fix yet. See [device notes](docs/device-notes.md).
+## Make it yours
+
+- **Your own picture for one app:** hold OK on it, "Change backdrop". Or copy `<package>.jpg` into the
+  app's `backdrops` folder from a computer.
+- **One picture behind everything:** Control Center, Hearth, Wallpaper.
+- **Icons per row, top row, hidden apps, posters, sounds:** Control Center, Hearth.
+
+![Hearth's settings](docs/images/settings.jpg)
+
+## Known limits
+
+- **After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service**, so Home
+  goes back to Google TV. Run `scripts/install.sh <serial> --home` again. See
+  [device notes](docs/device-notes.md).
 - Do not disable Google's launcher to work around it: on a TCL this can leave the remote unable to
   reach Settings.
-- Posters are only what each app chooses to publish. On the test TV Netflix published only
-  "continue watching", while Apple TV, Disney+, Prime Video, YouTube and Tubi published recommendations.
-- Hearth's own screensaver shows photographs. Starting it from Control Center works; setting it as the
-  TV's system screensaver has not been tested.
-- Switching HDMI inputs from Control Center has not been tested.
+- Posters are only what each app chooses to publish. On the test TV Netflix published only "continue
+  watching", while Apple TV, Disney+, Prime Video, YouTube and Tubi published recommendations.
+- Not tested: switching HDMI inputs from Control Center, and Hearth's own photographs as the TV's system
+  screensaver.
 
-## What it can and cannot do
+## What it is allowed to do
 
-| Permission | What for |
+| Access | What for |
 |---|---|
 | `READ_TV_LISTINGS` | Read the posters other apps publish for the home screen |
-| `INTERNET` | Fetch those posters' pictures, over https, from the addresses the apps gave |
+| `INTERNET` | Fetch posters' and album art's pictures, over https, from the addresses the apps gave |
 | `REQUEST_DELETE_PACKAGES` | Let "Uninstall" open the system's own confirmation |
+| Notification access (optional) | See what is playing. Android is asked to send no notifications |
+| Accessibility service (optional) | Act on the Home key and on one spare button you name |
 
-- Turn posters off (Control Center, Hearth, Posters from apps) and Hearth uses no network at all.
+- Turn posters off and leave now playing off, and Hearth uses no network at all.
 - The network is used in one file, `shelf/PosterImages.kt`. No analytics, ads, updater, web server or
   ADB client.
-- The optional Home button service is handed the remote's key presses, as any such service is. It acts
-  only on Home and on a spare button you name, reads nothing on screen, and stores and sends nothing.
+- The accessibility service is handed the remote's key presses, as any such service is. It reads nothing
+  on screen, and stores and sends nothing.
 
 The build fails if any other permission appears. Check an APK yourself:
 
@@ -121,12 +137,14 @@ The build fails if any other permission appears. Check an APK yourself:
 This gives back the Home button and your old screensaver and removes Hearth. Or on the TV: Settings,
 Accessibility, turn off "Hearth Home button"; then Apps, Hearth, Uninstall.
 
-## Make it yours
+## Installing an APK by hand
 
-- **Your own picture for one app:** hold OK on it, "Change backdrop". Or copy `<package>.jpg` into the
-  app's `backdrops` folder from a computer.
-- **One picture behind everything:** Control Center, Hearth, Wallpaper.
-- **Icons per row, top row, hidden apps:** Control Center, Hearth.
+    ./gradlew assembleRelease
+    adb install -r app/build/outputs/apk/release/app-release.apk
+    adb shell cmd package compile -m speed -f tv.hearth.launcher    # or it stutters
+
+Hearth asks for the posters permission the first time it opens. For the Home button, turn on
+"Hearth Home button" under the TV's Accessibility settings.
 
 ## Credits
 
@@ -139,4 +157,5 @@ Parts are adapted from [Aerial](https://github.com/pengchujin/aerial-tv) (MIT):
 
 ## License
 
-MIT. Not affiliated with or endorsed by Apple, Google, NASA, TCL or any app shown on your TV.
+MIT, apart from the sounds. Not affiliated with or endorsed by Apple, Google, NASA, TCL or any app shown
+on your TV.

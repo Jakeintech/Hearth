@@ -7,6 +7,7 @@ import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,8 @@ fun NowCard(now: NowPlaying, width: Dp, requester: FocusRequester?, modifier: Mo
         }
     }
     val label = stringResource(R.string.now_playing, now.title)
+    // Control Center is narrow: a smaller picture, and a long title slides past.
+    val narrow = width < 250.dp
     Pressable(
         now.controls::playPause, modifier.size(width, 76.dp),
         onLongClick = now.controls::open, focusRequester = requester, focusedScale = 1.06f, label = label,
@@ -98,11 +101,14 @@ fun NowCard(now: NowPlaying, width: Dp, requester: FocusRequester?, modifier: Mo
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x22FFFFFF))) {
+            Box(Modifier.size(if (narrow) 40.dp else 56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x22FFFFFF))) {
                 art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BasicText(now.title, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(
+                    now.title, if (narrow) Modifier.basicMarquee(iterations = 3) else Modifier,
+                    style = Type.Headline, maxLines = 1, overflow = if (narrow) TextOverflow.Clip else TextOverflow.Ellipsis,
+                )
                 BasicText(now.artist, style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(
                     Modifier.padding(top = 3.dp),
