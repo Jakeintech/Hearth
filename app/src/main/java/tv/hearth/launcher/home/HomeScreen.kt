@@ -7,7 +7,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Spacer
 import android.text.format.DateFormat
-import android.provider.Settings
+import tv.hearth.launcher.panel.ControlPanel
 import tv.hearth.launcher.apps.FOLDER_KEY_PREFIX
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.DialogProperties
@@ -52,6 +52,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
@@ -212,7 +213,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     }
 }
 
-/** The time, top right, as on tvOS. It opens the TV's settings until the control panel exists. */
+/** The time, top right, as on tvOS. It opens the control panel. */
 @Composable
 private fun Clock(modifier: Modifier) {
     val context = LocalContext.current
@@ -222,10 +223,13 @@ private fun Clock(modifier: Modifier) {
             delay(60_000 - System.currentTimeMillis() % 60_000)
         }
     }
+    var open by remember { mutableStateOf(false) }
+    if (open) ControlPanel(time, onClose = { open = false })
     Pressable(
-        onClick = { context.startActivity(Intent(Settings.ACTION_SETTINGS)) },
-        modifier = modifier,
-        label = stringResource(R.string.settings),
+        onClick = { open = true },
+        // The panel shows the time itself.
+        modifier = modifier.alpha(if (open) 0f else 1f),
+        label = stringResource(R.string.panel_open),
     ) { press ->
         Box(Modifier.smoothBackground(if (press.focused) Palette.Focus else Color(0x59000000), 14.dp).padding(horizontal = 14.dp, vertical = 6.dp)) {
             BasicText(time, style = Type.SmallClock.copy(fontSize = 13.sp, color = if (press.focused) Palette.OnFocus else Palette.Label))

@@ -15,4 +15,11 @@
     <string name="menu_uninstall">Uninstall</string>
     <string name="folder_name">Folder</string>
     <string name="not_an_image">That file is not a picture Hearth can read.</string>
+    <string name="panel_screensaver">Screensaver</string>
+    <string name="panel_wifi">Wi-Fi</string>
+    <string name="panel_bluetooth">Bluetooth</string>
+    <string name="panel_sound">Sound</string>
+    <string name="panel_display">Picture</string>
+    <string name="panel_hearth">Hearth</string>
+    <string name="panel_open">Control Center</string>
 </resources>
