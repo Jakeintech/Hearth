@@ -49,6 +49,8 @@ class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         HomeHealth(this).resumed()
+        // Settings may have changed the row length, the wallpaper or what is hidden.
+        model.reload()
     }
 
     override fun onDestroy() {

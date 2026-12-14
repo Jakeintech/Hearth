@@ -1,0 +1,18 @@
+package tv.hearth.launcher.settings
+
+import android.content.Context
+import tv.hearth.launcher.saver.saverImages
+
+class HearthSettings(private val context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Icons per row, 4 to 6. */
+    var columns: Int
+        get() = prefs.getInt("columns", 6).coerceIn(4, 6)
+        set(value) = prefs.edit().putInt("columns", value.coerceIn(4, 6)).apply()
+
+    /** A bundled picture behind Home, or null for a backdrop made from each app. */
+    var wallpaper: String?
+        get() = prefs.getString("wallpaper", null)?.takeIf { it in saverImages(context) }
+        set(value) = prefs.edit().putString("wallpaper", value).apply()
+}

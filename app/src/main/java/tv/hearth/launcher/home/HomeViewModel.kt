@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -13,14 +14,21 @@ import tv.hearth.launcher.apps.AppEntry
 import tv.hearth.launcher.apps.AppRepository
 import tv.hearth.launcher.apps.FOLDER_KEY_PREFIX
 import tv.hearth.launcher.apps.LayoutStore
+import tv.hearth.launcher.settings.HearthSettings
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AppRepository(application)
     private val layout = LayoutStore(application)
+    private val settings = HearthSettings(application)
     private var home: List<AppEntry> = emptyList()
     private var folders: Map<String, List<AppEntry>> by mutableStateOf(emptyMap())
 
-    val columns = 6
+    var columns by mutableIntStateOf(settings.columns)
+        private set
+    var wallpaper by mutableStateOf(settings.wallpaper)
+        private set
+    var hidden by mutableStateOf<List<AppEntry>>(emptyList())
+        private set
     var state by mutableStateOf(HomeState(emptyList(), emptyList(), null))
         private set
 
@@ -39,7 +47,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun reload() {
         val lastIndex = home.indexOfFirst { it.key == state.focused }
         val arrangement = layout.arrange(repository.load()) { folder, _ -> AppEntry(folder.key, folder.name, "") }
+        columns = settings.columns
+        wallpaper = settings.wallpaper
         home = arrangement.home
+        hidden = arrangement.hidden
         folders = arrangement.folders.mapKeys { FOLDER_KEY_PREFIX + it.key }
         state = homeState(home, columns, state.focused, lastIndex)
         if (folders[openFolder].isNullOrEmpty()) openFolder = null
@@ -79,6 +90,30 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }.isSuccess
         if (!opened) reload()
         return opened
+    }
+
+    /** Every app that can be seen, those in folders included. */
+    fun allApps(): List<AppEntry> =
+        home.flatMap { folders[it.key] ?: listOf(it) }.sortedBy { it.label.lowercase() }
+
+    fun unhide(key: String) {
+        layout.unhide(key)
+        reload()
+    }
+
+    fun pinToDock(key: String) {
+        layout.pinToDock(key)
+        reload()
+    }
+
+    fun chooseColumns(count: Int) {
+        settings.columns = count
+        reload()
+    }
+
+    fun chooseWallpaper(name: String?) {
+        settings.wallpaper = name
+        reload()
     }
 
     fun startMove(key: String) {

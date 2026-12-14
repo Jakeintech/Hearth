@@ -52,6 +52,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.graphics.Bitmap
+import tv.hearth.launcher.saver.loadSaverImage
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.layout.positionOnScreen
@@ -101,6 +103,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     // Bumped when a picture is chosen or cleared, so it is looked up again.
     var pictures by remember { mutableIntStateOf(0) }
     val image = remember(focused?.key, pictures) { focused?.let { store.imageFor(it.key) } }
+    val wallpaper by produceState<Bitmap?>(null, model.wallpaper) {
+        value = model.wallpaper?.let { withContext(Dispatchers.IO) { loadSaverImage(context, it) } }
+    }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     val requesters = remember { HashMap<String, FocusRequester>() }
@@ -115,9 +120,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             }
         }
     }
-    val glass by produceState<ImageBitmap?>(null, art, image?.path, image?.lastModified()) {
+    val glass by produceState<ImageBitmap?>(null, art, image?.path, image?.lastModified(), wallpaper) {
         value = withContext(Dispatchers.Default) {
-            val picture = image?.let(::decodeBackdrop)
+            val picture = wallpaper ?: image?.let(::decodeBackdrop)
             val colors = backdropColors(art?.icon?.samples() ?: IntArray(0))
             glassSource(picture, colors).asImageBitmap()
         }
@@ -147,7 +152,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
 
     val tiles = Tiles(model, tileWidth, requesters, bounds, onMenu = { menuFor = it })
     Box(Modifier.fillMaxSize().moveKeys(model)) {
-        Backdrop(focused, art?.image, art?.icon, image)
+        Backdrop(focused, art?.image, art?.icon, image, wallpaper = wallpaper)
         val density = LocalDensity.current
         val scrolling = remember(density) {
             object : BringIntoViewSpec {

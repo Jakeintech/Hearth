@@ -109,4 +109,23 @@ class HomeEditTest {
         assertEquals("b.two", model.folderFocus)
         assertEquals(before, model.state.focused)
     }
+
+    @Test fun unhide_putsAHiddenAppBack() {
+        model.hide("b.two")
+        assertEquals(listOf("b.two"), model.hidden.map { it.key })
+        model.unhide("b.two")
+        assertEquals(emptyList<String>(), model.hidden.map { it.key })
+        assertEquals(listOf("a.one", "b.two", "c.three", "s.system"), keys())
+    }
+
+    @Test fun pinToDock_putsTheAppFirst() {
+        model.pinToDock("c.three")
+        assertEquals("c.three", keys().first())
+    }
+
+    @Test fun iconsPerRow_comesFromSettings() {
+        tv.hearth.launcher.settings.HearthSettings(context).columns = 4
+        model.reload()
+        assertEquals(4, model.columns)
+    }
 }

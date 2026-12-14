@@ -76,5 +76,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false" />
     </application>
 </manifest>

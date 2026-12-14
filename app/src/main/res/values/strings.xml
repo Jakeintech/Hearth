@@ -22,4 +22,17 @@
     <string name="panel_display">Picture</string>
     <string name="panel_hearth">Hearth</string>
     <string name="panel_open">Control Center</string>
+    <string name="settings_wallpaper">Wallpaper</string>
+    <string name="settings_wallpaper_app">From each app</string>
+    <string name="settings_picture">Picture %1$d</string>
+    <string name="settings_columns">Icons per row</string>
+    <string name="settings_favourites">Favourites</string>
+    <string name="settings_hidden">Hidden apps</string>
+    <string name="settings_go_back">Go back to Google TV</string>
+    <string name="settings_selected">Selected</string>
+    <string name="settings_in_dock">Top row</string>
+    <string name="settings_show">Show</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_nothing_hidden">No apps are hidden.</string>
+    <string name="settings_go_back_steps">1. Open the TV\'s Settings, then Accessibility.\n2. Turn off \"Hearth Home button\".\n3. Press Home. Google TV is back.\nTo remove Hearth, open Settings, Apps, Hearth, Uninstall.</string>
 </resources>

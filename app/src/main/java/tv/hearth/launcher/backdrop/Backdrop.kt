@@ -38,7 +38,19 @@ private data class Scene(val app: AppEntry?, val art: Bitmap?, val icon: Bitmap?
 
 /** What fills the screen behind Home: the owner's picture, or colours and art made from the icon. */
 @Composable
-fun Backdrop(app: AppEntry?, art: Bitmap?, icon: Bitmap?, image: File?, modifier: Modifier = Modifier) {
+fun Backdrop(
+    app: AppEntry?,
+    art: Bitmap?,
+    icon: Bitmap?,
+    image: File?,
+    modifier: Modifier = Modifier,
+    /** A chosen wallpaper, which stands behind every app. */
+    wallpaper: Bitmap? = null,
+) {
+    if (wallpaper != null) {
+        Image(wallpaper.asImageBitmap(), null, modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        return
+    }
     Crossfade(Scene(app, art, icon, image), modifier.fillMaxSize(), tween(400), label = "backdrop") { scene ->
         val picture by produceState<Bitmap?>(null, scene.image, scene.image?.lastModified()) {
             value = scene.image?.let { withContext(Dispatchers.IO) { decodeBackdrop(it) } }
