@@ -1,0 +1,18 @@
+# Device notes: TCL Smart TV Pro, Google TV on Android 14
+
+## Home button
+- **Default-launcher setting (`cmd package set-home-activity`): ignored.** It reports success and
+  Google TV stays Home.
+- **Accessibility service: works** with the physical remote, and survives standby and wake.
+  Injected key events (`input keyevent`) skip the filter, so test with the remote.
+- Open Hearth once before enabling the service; a never-opened app is not bound.
+- **After a reboot: blocked.** TCL's `TclAppBoot` refuses to bind the service
+  (`callee_does't_have_OP_AUTO_START_permission`). `appops set ... AUTO_START allow` is accepted
+  and is reset to `ignore` at the next boot. Not solved yet.
+
+## Other checks
+- TV inputs: listed under `com.tcl.tvinput/.TvPassThroughService/HW15` to `HW18` (switching untested).
+- File picker: the system photo picker answers `GET_CONTENT` for images; `OPEN_DOCUMENT` is a stub.
+
+## Undo
+`settings put secure enabled_accessibility_services <previous value>` and uninstall the app.
