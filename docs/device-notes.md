@@ -15,15 +15,16 @@
   takes Home); disabling both made Hearth Home.
 
 ## Speed
-Frame time, 95th percentile, scrolling Home by `cmd input keyevent` every 250 ms:
+Frame time, 95th percentile, scrolling Home by `cmd input keyevent` every 250 ms, 2026-12-14:
 
 | | ms |
 |---|---|
-| Hearth, fresh install | 125 |
-| Hearth, after lighter scrolling | 65 |
-| Hearth, compiled ahead of time (`cmd package compile -m speed -f`) | 24 |
-| Hearth with app posters (current) | 61 |
-| Google TV home | 46 |
+| Hearth, posters on | 53 to 61 |
+| Hearth, posters off | 61 |
+| Google TV home | 28 to 36 |
+
+Posters are not what costs the time. An earlier 24 ms reading for Hearth could not be reproduced with
+the build that gave it, so it is not quoted. Still open.
 
 Returning to Hearth from another app took 57 to 74 ms. Memory: 58 MB. Do not measure with `input
 keyevent`: it starts a Java process per press and slows the TV it is timing.
