@@ -19,12 +19,14 @@ Frame time, 95th percentile, scrolling Home by `cmd input keyevent` every 250 ms
 
 | | ms |
 |---|---|
-| Hearth, posters on | 53 to 61 |
-| Hearth, posters off | 61 |
+| Hearth, background cross-fading and the dock clipped | 61 |
+| Hearth now | 34 to 40 |
 | Google TV home | 28 to 36 |
 
-Posters are not what costs the time. An earlier 24 ms reading for Hearth could not be reproduced with
-the build that gave it, so it is not quoted. Still open.
+What cost the time, found by switching one layer off at a time: cross-fading two full screens on
+every move (about 20 ms), and clipping a full-screen picture to the dock (about 15 ms). The GPU is
+what this TV runs out of. Do not fade full screens while the remote is moving. Fading the new
+picture over a solid old one was worse (77 ms).
 
 Returning to Hearth from another app took 57 to 74 ms. Memory: 58 MB. Do not measure with `input
 keyevent`: it starts a Java process per press and slows the TV it is timing.
