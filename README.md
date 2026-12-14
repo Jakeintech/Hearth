@@ -66,9 +66,10 @@ Hearth asks Android to send it no notifications (`disabled_filter_types` in the 
 can check) and has no code that reads one. To take it away:
 `adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService`.
 
-**Sounds** (optional): the project ships none. Put your own 16-bit WAV files in
-`app/src/main/assets/sounds/` before installing: `scroll.wav` (a seamless loop, held while you move),
-`select.wav` and `back.wav`. That folder is ignored by git. Turn them off under Sounds in Hearth's settings.
+**Sounds:** a soft loop while you move, a click for OK and a tone for Back. Turn them off under Sounds
+in Hearth's settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They were made
+with [ElevenLabs](https://elevenlabs.io) and are **not** covered by this project's MIT licence: see
+`THIRD_PARTY_NOTICES.md` before reusing them.
 
 **A spare remote button** (a TV maker's own, say) can open any app, once the Home button service is on:
 
