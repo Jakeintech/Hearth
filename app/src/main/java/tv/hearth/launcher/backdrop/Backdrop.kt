@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,6 +64,9 @@ fun Backdrop(
     }
 }
 
+/** The big card's height in dp: full size only when the picture has the pixels for it. */
+fun cardHeight(pixels: Int, density: Float): Float = minOf(190f, pixels * 1.3f / density)
+
 @Composable
 private fun Generated(art: Bitmap?, icon: Bitmap?) {
     val colors = remember(icon) { backdropColors(icon?.samples() ?: IntArray(0)) }
@@ -82,7 +86,7 @@ private fun Generated(art: Bitmap?, icon: Bitmap?) {
             Image(
                 art.asImageBitmap(), null,
                 Modifier.align(Alignment.TopCenter).padding(top = 100.dp)
-                    .height(190.dp).aspectRatio(art.width.toFloat() / art.height)
+                    .height(cardHeight(art.height, LocalDensity.current.density).dp).aspectRatio(art.width.toFloat() / art.height)
                     .shadow(28.dp, shape).clip(shape),
                 contentScale = ContentScale.Crop,
             )

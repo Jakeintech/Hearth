@@ -1,6 +1,9 @@
 package tv.hearth.launcher.home
 
 import android.content.ComponentName
+import android.util.DisplayMetrics
+import android.graphics.drawable.VectorDrawable
+import android.content.pm.PackageManager
 import tv.hearth.launcher.ui.LocalReducedMotion
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -55,10 +58,27 @@ class Art(val image: Bitmap, val icon: Bitmap, val isBanner: Boolean)
 fun loadArt(context: Context, app: AppEntry): Art? = runCatching {
     val pm = context.packageManager
     val component = ComponentName(app.key, app.activity)
-    val icon = pm.getActivityIcon(component).render(192, 192)
-    val banner = pm.getActivityBanner(component) ?: pm.getApplicationBanner(app.key)
-    Art(banner?.render(320, 180) ?: icon, icon, banner != null)
+    val icon = pm.getActivityIcon(component).render(384, 384)
+    val banner = sharpBanner(pm, component) ?: pm.getActivityBanner(component) ?: pm.getApplicationBanner(app.key)
+    Art(
+        banner?.let {
+            val width = bannerWidth(it.intrinsicWidth, vector = it is VectorDrawable)
+            it.render(width, width * 9 / 16)
+        } ?: icon,
+        icon, banner != null,
+    )
 }.getOrNull()
+
+/** The largest banner the app carries: Android otherwise hands a TV the small one. */
+private fun sharpBanner(pm: PackageManager, component: ComponentName): Drawable? = runCatching {
+    val activity = pm.getActivityInfo(component, 0)
+    val id = activity.banner.takeIf { it != 0 } ?: activity.applicationInfo.banner
+    if (id == 0) null else pm.getResourcesForApplication(activity.applicationInfo)
+        .getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
+}.getOrNull()
+
+/** The width to draw a banner at: what the app ships, from a tile's worth up to the big card's. */
+fun bannerWidth(intrinsic: Int, vector: Boolean): Int = if (vector) 720 else intrinsic.coerceIn(320, 720)
 
 private fun Drawable.render(width: Int, height: Int): Bitmap =
     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
