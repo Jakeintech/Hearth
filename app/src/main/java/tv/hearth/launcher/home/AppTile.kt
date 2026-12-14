@@ -1,6 +1,11 @@
 package tv.hearth.launcher.home
 
 import android.content.ComponentName
+import tv.hearth.launcher.ui.smoothBorder
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -20,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -69,24 +75,52 @@ fun AppTile(
     onFocus: () -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    onLongClick: (() -> Unit)? = null,
+    moving: Boolean = false,
+    /** A folder's apps, for the little pictures on its tile; null for an app. */
+    inside: List<AppEntry>? = null,
 ) {
-    val art = rememberArt(app)
-    Pressable(onClick, modifier.aspectRatio(5f / 3f), focusRequester = focusRequester, focusedScale = 1.16f, label = app.label) { state ->
+    val art = rememberArt(app.takeIf { inside == null })
+    Pressable(
+        onClick, modifier.aspectRatio(5f / 3f),
+        onLongClick = onLongClick, focusRequester = focusRequester, focusedScale = if (moving) 1.24f else 1.16f, label = app.label,
+    ) { state ->
         if (state.focused) onFocus()
         Box(
             Modifier.fillMaxSize()
                 .shadow(if (state.focused) 18.dp else 0.dp, TileShape)
                 .clip(TileShape)
-                .background(Palette.FillStrong),
+                .background(Color(0xFF3A3A3C))
+                .then(if (moving) Modifier.smoothBorder(3.dp, Palette.Focus, 10.dp) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             when {
+                inside != null -> FolderPicture(inside)
                 art == null -> BasicText(
                     app.label, Modifier.padding(8.dp),
                     style = Type.Body.copy(textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 art.isBanner -> Image(art.image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else -> Image(art.icon.asImageBitmap(), null, Modifier.fillMaxSize().padding(10.dp), contentScale = ContentScale.Fit)
+            }
+        }
+    }
+}
+
+/** Up to nine of a folder's apps, three across, as on tvOS. */
+@Composable
+private fun FolderPicture(apps: List<AppEntry>) {
+    Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in 0 until 3) {
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (column in 0 until 3) {
+                    val art = rememberArt(apps.getOrNull(row * 3 + column))
+                    Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(3.dp))) {
+                        art?.let {
+                            Image(it.image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                }
             }
         }
     }

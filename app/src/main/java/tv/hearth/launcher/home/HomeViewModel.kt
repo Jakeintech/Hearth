@@ -3,38 +3,73 @@ package tv.hearth.launcher.home
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import tv.hearth.launcher.apps.AppEntry
 import tv.hearth.launcher.apps.AppRepository
+import tv.hearth.launcher.apps.FOLDER_KEY_PREFIX
 import tv.hearth.launcher.apps.LayoutStore
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AppRepository(application)
     private val layout = LayoutStore(application)
     private var home: List<AppEntry> = emptyList()
+    private var folders: Map<String, List<AppEntry>> by mutableStateOf(emptyMap())
 
     val columns = 6
     var state by mutableStateOf(HomeState(emptyList(), emptyList(), null))
         private set
 
+    /** The tile being moved with the arrows, if any. */
+    var moving by mutableStateOf<String?>(null)
+        private set
+
+    /** The folder shown open, if any. */
+    var openFolder by mutableStateOf<String?>(null)
+        private set
+
+    /** The app with focus inside the open folder. */
+    var folderFocus by mutableStateOf<String?>(null)
+        private set
+
     fun reload() {
         val lastIndex = home.indexOfFirst { it.key == state.focused }
-        home = layout.arrange(repository.load()) { folder, _ -> AppEntry(folder.key, folder.name, "") }.home
+        val arrangement = layout.arrange(repository.load()) { folder, _ -> AppEntry(folder.key, folder.name, "") }
+        home = arrangement.home
+        folders = arrangement.folders.mapKeys { FOLDER_KEY_PREFIX + it.key }
         state = homeState(home, columns, state.focused, lastIndex)
+        if (folders[openFolder].isNullOrEmpty()) openFolder = null
     }
 
     fun focus(key: String) {
-        if (state.focused != key) state = state.copy(focused = key)
+        if (home.none { it.key == key }) folderFocus = key
+        else if (state.focused != key) state = state.copy(focused = key)
     }
 
-    fun entry(key: String?): AppEntry? = home.firstOrNull { it.key == key }
+    fun entry(key: String?): AppEntry? =
+        home.firstOrNull { it.key == key } ?: folders.values.firstNotNullOfOrNull { apps -> apps.firstOrNull { it.key == key } }
 
-    /** False, with Home brought up to date, if the app is no longer there to open. */
+    fun folderApps(folder: String?): List<AppEntry> = folders[folder].orEmpty()
+
+    /** The folders an app can be put in, as (key, name). */
+    fun folderChoices(): List<AppEntry> = home.filter { it.key.startsWith(FOLDER_KEY_PREFIX) }
+
+    fun closeFolder() {
+        openFolder = null
+        moving = null
+    }
+
+    /** Opens a folder, or the app. False, with Home brought up to date, if the app is gone. */
     fun launch(key: String): Boolean {
         val app = entry(key) ?: return false
+        if (key.startsWith(FOLDER_KEY_PREFIX)) {
+            openFolder = key
+            return true
+        }
         val opened = runCatching {
             getApplication<Application>().startActivity(
                 Intent(Intent.ACTION_MAIN)
@@ -44,5 +79,60 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }.isSuccess
         if (!opened) reload()
         return opened
+    }
+
+    fun startMove(key: String) {
+        moving = key
+        focus(key)
+    }
+
+    fun move(dir: Dir) {
+        val key = moving ?: return
+        val inside = folderApps(openFolder).takeIf { apps -> apps.any { it.key == key } }
+        val list = inside ?: home
+        val to = neighbor(list.indexOfFirst { it.key == key }, dir, columns, list.size) ?: return
+        if (inside != null) layout.moveInFolder(key, list[to].key) else layout.move(key, list[to].key)
+        reload()
+        focus(key)
+    }
+
+    fun endMove() {
+        moving = null
+    }
+
+    fun hide(key: String) {
+        layout.hide(key)
+        reload()
+    }
+
+    /** [folder] is a folder's key, or null for a new folder called [newName]. */
+    fun addToFolder(key: String, folder: String?, newName: String) {
+        layout.putInFolder(key, folder?.removePrefix(FOLDER_KEY_PREFIX), newName)
+        reload()
+    }
+
+    fun takeOutOfFolder(key: String) {
+        layout.takeOutOfFolder(key)
+        reload()
+        focus(key)
+    }
+
+    fun ungroup(folder: String) {
+        layout.ungroup(folder.removePrefix(FOLDER_KEY_PREFIX))
+        reload()
+    }
+
+    /** System apps cannot be removed, so they are not offered. */
+    fun canUninstall(key: String): Boolean = runCatching {
+        getApplication<Application>().packageManager.getApplicationInfo(key, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
+    }.getOrDefault(false)
+
+    /** The system asks the owner to confirm; Home reloads when the package goes. */
+    fun uninstall(key: String) {
+        runCatching {
+            getApplication<Application>().startActivity(
+                Intent(Intent.ACTION_DELETE, Uri.parse("package:$key")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 }
