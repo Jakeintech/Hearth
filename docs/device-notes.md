@@ -9,6 +9,9 @@
 - **After a reboot: blocked.** TCL's `TclAppBoot` refuses to bind the service
   (`callee_does't_have_OP_AUTO_START_permission`). `appops set ... AUTO_START allow` is accepted
   and is reset to `ignore` at the next boot. Not solved yet.
+- TCL's power-on app setting (`boot_app_mode` / `boot_app_componentname`): ignored on this firmware.
+- The firmware's auto-start manager lets through packages that declare a TV input service (seen in
+  its code, not tried). Another route is disabling the Google launcher (not tried).
 
 ## Other checks
 - TV inputs: listed under `com.tcl.tvinput/.TvPassThroughService/HW15` to `HW18` (switching untested).
