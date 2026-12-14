@@ -1,32 +1,58 @@
 package tv.hearth.launcher
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.sp
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import tv.hearth.launcher.home.HomeHealth
+import tv.hearth.launcher.home.HomeScreen
+import tv.hearth.launcher.home.HomeViewModel
+import tv.hearth.launcher.ui.HearthTheme
 
 class HomeActivity : ComponentActivity() {
+    private val model: HomeViewModel by viewModels()
+    private var homePresses by mutableIntStateOf(0)
+
+    private val packages = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = model.reload()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                BasicText(stringResource(R.string.app_name), style = TextStyle(Color.White, 48.sp))
-            }
-        }
+        // Back has nowhere to go from Home.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = Unit
+        })
+        registerReceiver(packages, IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        })
+        model.reload()
+        setContent { HearthTheme { HomeScreen(model, homePresses) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
     }
 
     override fun onResume() {
         super.onResume()
         HomeHealth(this).resumed()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(packages)
+        super.onDestroy()
     }
 }
