@@ -67,7 +67,7 @@ fun GlassPanel(
             .onGloballyPositioned { position = it.positionInRoot() }
             // A plain rounded clip is free on the GPU; a continuous-corner one is not.
             .clip(RoundedCornerShape(radius))
-            .smoothBorder(1.dp, Color.White.copy(alpha = 0.22f), radius),
+            .smoothBorder(1.dp, Color.White.copy(alpha = 0.16f), radius),
     ) {
         ComposeCanvas(Modifier.matchParentSize()) {
             if (source != null) {
@@ -77,7 +77,8 @@ fun GlassPanel(
                     dstSize = IntSize(screen.widthPixels, screen.heightPixels),
                 )
             }
-            drawRect(Color.White.copy(alpha = 0.14f))
+            // Smoked glass, as on tvOS: the artwork shows through, darkened.
+            drawRect(Color.Black.copy(alpha = 0.28f))
         }
         content()
     }

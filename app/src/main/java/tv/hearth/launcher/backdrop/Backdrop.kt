@@ -58,7 +58,7 @@ private fun Generated(art: Bitmap?, icon: Bitmap?) {
         if (bloom != null) {
             Image(
                 bloom, null,
-                Modifier.align(Alignment.TopEnd).offset(x = 40.dp, y = (-40).dp).size(600.dp).alpha(0.55f),
+                Modifier.align(Alignment.TopCenter).offset(y = (-100).dp).size(640.dp).alpha(0.55f),
                 contentScale = ContentScale.FillBounds,
                 filterQuality = FilterQuality.High,
             )
@@ -67,8 +67,8 @@ private fun Generated(art: Bitmap?, icon: Bitmap?) {
             val shape = RoundedCornerShape(20.dp)
             Image(
                 art.asImageBitmap(), null,
-                Modifier.align(Alignment.TopEnd).padding(top = 100.dp, end = 96.dp)
-                    .height(170.dp).aspectRatio(art.width.toFloat() / art.height)
+                Modifier.align(Alignment.TopCenter).padding(top = 100.dp)
+                    .height(190.dp).aspectRatio(art.width.toFloat() / art.height)
                     .shadow(28.dp, shape).clip(shape),
                 contentScale = ContentScale.Crop,
             )

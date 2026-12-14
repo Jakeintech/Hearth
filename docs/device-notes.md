@@ -11,10 +11,14 @@
   and is reset to `ignore` at the next boot. Not solved yet.
 - TCL's power-on app setting (`boot_app_mode` / `boot_app_componentname`): ignored on this firmware.
 - The firmware's auto-start manager lets through packages that declare a TV input service (seen in
-  its code, not tried). Another route is disabling the Google launcher (not tried).
+  its code, not tried). Disabling the Google launcher alone does not work (`setupwraith`'s recovery screen
+  takes Home); disabling both made Hearth Home.
 
 ## Other checks
 - TV inputs: listed under `com.tcl.tvinput/.TvPassThroughService/HW15` to `HW18` (switching untested).
+- **Do not disable `launcherx` and `setupwraith` unless Hearth is a complete home screen.** With
+  both off, the remote's settings button did nothing, so a build with no way into Settings left
+  the TV unusable by remote until the apps were re-enabled over adb.
 - File picker: the system photo picker answers `GET_CONTENT` for images; `OPEN_DOCUMENT` is a stub.
 
 ## Undo

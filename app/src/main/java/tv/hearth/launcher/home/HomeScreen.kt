@@ -1,7 +1,18 @@
 package tv.hearth.launcher.home
 
-import android.graphics.Bitmap
+import kotlinx.coroutines.delay
+import java.util.Date
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Spacer
+import android.text.format.DateFormat
 import android.provider.Settings
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,10 +56,16 @@ import tv.hearth.launcher.ui.Pressable
 import tv.hearth.launcher.ui.Type
 import tv.hearth.launcher.ui.smoothBackground
 
-private val Side = 48.dp
-private val Gap = 16.dp
+// Measured from Apple's tvOS 26 Home, on a 960 by 540 canvas.
+private val ShelfSide = 20.dp
+private val Side = 45.dp
+private val Gap = 20.dp
+private val ShelfTop = 392.dp
+private val ShelfPadding = 19.dp
+private val ScrollMargin = 40.dp
 
 /** [homePresses] changes each time Home is pressed while already on Home: back to the top. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     val context = LocalContext.current
@@ -68,8 +85,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     val first = remember { FocusRequester() }
     val dockKey = state.dock.firstOrNull()?.key
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    // Side margins, the dock's own padding and the gaps between tiles.
-    val tileWidth = (screenWidth - Side * 2 - 32.dp - Gap * (model.columns - 1)) / model.columns
+    // The side margins and the gaps between tiles.
+    val tileWidth = (screenWidth - Side * 2 - Gap * (model.columns - 1)) / model.columns
 
     LaunchedEffect(dockKey, homePresses) {
         if (dockKey != null) {
@@ -80,54 +97,86 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(focused, art?.image, art?.icon, image)
-        LazyColumn(
-            state = list,
-            contentPadding = PaddingValues(start = Side, end = Side, bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(Gap),
-        ) {
-            item {
-                Box(Modifier.fillMaxWidth().height(350.dp), contentAlignment = Alignment.BottomStart) {
-                    BasicText(focused?.label ?: stringResource(R.string.no_apps), style = Type.LargeTitle)
-                }
-            }
-            if (state.dock.isNotEmpty()) item {
-                // The dock hugs its apps and sits in the middle, however few there are.
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    GlassPanel(glass) {
-                        TileRow(model, state.dock, Modifier.padding(16.dp), first, tileWidth)
-                    }
-                }
-            }
-            itemsIndexed(state.rows) { _, row ->
-                TileRow(model, row, Modifier.fillMaxWidth().padding(horizontal = 16.dp), null, tileWidth)
+        val density = LocalDensity.current
+        val scrolling = remember(density) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                    with(density) { shelfScroll(offset, size, containerSize, ScrollMargin.toPx(), (ShelfTop + ShelfPadding).toPx()) }
             }
         }
-        Pressable(
-            onClick = { context.startActivity(android.content.Intent(Settings.ACTION_SETTINGS)) },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = Side),
-            label = stringResource(R.string.settings),
-        ) { press ->
-            Box(Modifier.smoothBackground(if (press.focused) Palette.Focus else Palette.FillStrong, 18.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                BasicText(
-                    stringResource(R.string.settings),
-                    style = Type.Headline.copy(color = if (press.focused) Palette.OnFocus else Palette.Label),
-                )
+        CompositionLocalProvider(LocalBringIntoViewSpec provides scrolling) {
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(Gap),
+        ) {
+            // The artwork has the top of the screen to itself; the shelf sits low, with the next row peeking.
+            item { Spacer(Modifier.height(ShelfTop - Gap)) }
+            if (state.dock.isNotEmpty()) item {
+                GlassPanel(glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
+                    TileRow(model, state.dock, Modifier.fillMaxWidth().padding(horizontal = Side - ShelfSide, vertical = ShelfPadding), first, tileWidth)
+                }
+            } else item {
+                BasicText(stringResource(R.string.no_apps), Modifier.padding(horizontal = Side), style = Type.LargeTitle)
             }
+            itemsIndexed(state.rows) { _, row ->
+                TileRow(model, row, Modifier.fillMaxWidth().padding(horizontal = Side), null, tileWidth, names = true)
+            }
+        }
+        }
+        Clock(Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 26.dp))
+    }
+}
+
+/** The time, top right, as on tvOS. It opens the TV's settings until the control panel exists. */
+@Composable
+private fun Clock(modifier: Modifier) {
+    val context = LocalContext.current
+    val time by produceState("") {
+        while (true) {
+            value = DateFormat.getTimeFormat(context).format(Date())
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+        }
+    }
+    Pressable(
+        onClick = { context.startActivity(android.content.Intent(Settings.ACTION_SETTINGS)) },
+        modifier = modifier,
+        label = stringResource(R.string.settings),
+    ) { press ->
+        Box(Modifier.smoothBackground(if (press.focused) Palette.Focus else Color(0x59000000), 14.dp).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            BasicText(time, style = Type.SmallClock.copy(fontSize = 13.sp, color = if (press.focused) Palette.OnFocus else Palette.Label))
         }
     }
 }
 
 @Composable
-private fun TileRow(model: HomeViewModel, apps: List<AppEntry>, modifier: Modifier, first: FocusRequester?, tileWidth: Dp) {
+private fun TileRow(
+    model: HomeViewModel,
+    apps: List<AppEntry>,
+    modifier: Modifier,
+    first: FocusRequester?,
+    tileWidth: Dp,
+    names: Boolean = false,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Gap)) {
         apps.forEachIndexed { index, app ->
-            AppTile(
-                app,
-                onClick = { model.launch(app.key) },
-                onFocus = { model.focus(app.key) },
-                modifier = Modifier.width(tileWidth),
-                focusRequester = first.takeIf { index == 0 },
-            )
+            Column(Modifier.width(tileWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                AppTile(
+                    app,
+                    onClick = { model.launch(app.key) },
+                    onFocus = { model.focus(app.key) },
+                    modifier = Modifier.fillMaxWidth(),
+                    focusRequester = first.takeIf { index == 0 },
+                )
+                // As on tvOS, a grid app is named only while it has focus; the space is always there.
+                if (names) {
+                    BasicText(
+                        if (model.state.focused == app.key) app.label else "",
+                        Modifier.padding(top = 9.dp),
+                        style = Type.Caption.copy(color = Palette.Label), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

@@ -71,7 +71,7 @@ fun AppTile(
     focusRequester: FocusRequester? = null,
 ) {
     val art = rememberArt(app)
-    Pressable(onClick, modifier.aspectRatio(16f / 9f), focusRequester = focusRequester, focusedScale = 1.12f, label = app.label) { state ->
+    Pressable(onClick, modifier.aspectRatio(5f / 3f), focusRequester = focusRequester, focusedScale = 1.16f, label = app.label) { state ->
         if (state.focused) onFocus()
         Box(
             Modifier.fillMaxSize()
