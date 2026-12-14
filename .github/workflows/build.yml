@@ -13,6 +13,8 @@ jobs:
           java-version: 17
       - name: Test the permission gate
         run: sh scripts/check-permissions.test.sh
+      - name: Test the install scripts
+        run: sh scripts/install.test.sh
       - name: Build and test
         run: ./gradlew assembleDebug assembleRelease testDebugUnitTest
       - name: Check APK permissions
