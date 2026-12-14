@@ -30,7 +30,9 @@ stock home screen. Ships Apple artwork, fonts, videos or app logos.
 
 ## What gets built
 - **Home:** top area showing artwork for the focused app, glass dock of favourites,
-  app grid below. Hold OK to move, hide, folder or uninstall.
+  app grid below. The artwork is a colour backdrop generated on the TV from the app's
+  icon; the owner can replace it with their own image (copied over from a computer or
+  picked from the TV's storage, using the system picker). Hold OK to move, hide, folder or uninstall.
 - **Control panel:** clock, inputs, shortcuts into system Settings, screensaver.
   Only what works without extra permissions; the rest is left out.
 - **Screensaver:** slow cross-fade of bundled openly licensed landscapes, with clock.
