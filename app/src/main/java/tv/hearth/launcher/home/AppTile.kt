@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,12 +66,54 @@ fun loadArt(context: Context, app: AppEntry): Art? = runCatching {
     fun Bitmap.uploaded() = copy(Bitmap.Config.HARDWARE, false) ?: this
     Art(
         (banner?.let {
-            val width = bannerWidth(it.intrinsicWidth, vector = it is VectorDrawable)
+            val width = bannerWidth(it.pixels(), vector = it is VectorDrawable)
             it.render(width, width * 9 / 16)
         } ?: icon).uploaded(),
         icon, banner != null,
     )
 }.getOrNull()
+
+/**
+ * The picture for the large card behind Home, kept apart from the tile's: a small banner blurs when
+ * it is shown that big, so an app that only has one gets its icon there instead.
+ */
+fun loadHero(context: Context, app: AppEntry): Bitmap? = runCatching {
+    val pm = context.packageManager
+    val component = ComponentName(app.key, app.activity)
+    val banner = sharpBanner(pm, component) ?: pm.getActivityBanner(component) ?: pm.getApplicationBanner(app.key)
+    val picture = if (banner != null && bannerFillsCard(banner.pixels(), banner is VectorDrawable)) {
+        val width = bannerWidth(banner.pixels(), vector = banner is VectorDrawable)
+        banner.render(width, width * 9 / 16)
+    } else {
+        val icon = sharpIcon(pm, component) ?: pm.getActivityIcon(component)
+        val size = iconPixels(icon.pixels(), scalable = icon is VectorDrawable || icon is AdaptiveIconDrawable)
+        icon.render(size, size)
+    }
+    picture.copy(Bitmap.Config.HARDWARE, false) ?: picture
+}.getOrNull()
+
+@Composable
+fun rememberHero(app: AppEntry?): Bitmap? {
+    val context = LocalContext.current
+    val hero by produceState<Bitmap?>(null, app?.key, app?.activity) {
+        value = app?.let { withContext(Dispatchers.IO) { loadHero(context, it) } }
+    }
+    return hero
+}
+
+private fun sharpIcon(pm: PackageManager, component: ComponentName): Drawable? = runCatching {
+    val activity = pm.getActivityInfo(component, 0)
+    val id = activity.iconResource
+    if (id == 0) null else pm.getResourcesForApplication(activity.applicationInfo)
+        .getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
+}.getOrNull()
+
+/** The pixels a picture really has: its reported size is scaled to the screen's density. */
+private fun Drawable.pixels(): Int = (this as? BitmapDrawable)?.bitmap?.width ?: intrinsicWidth
+
+fun bannerFillsCard(pixels: Int, vector: Boolean): Boolean = vector || pixels >= 640
+
+fun iconPixels(pixels: Int, scalable: Boolean): Int = if (scalable) 512 else pixels.coerceIn(1, 512)
 
 /** The largest banner the app carries: Android otherwise hands a TV the small one. */
 private fun sharpBanner(pm: PackageManager, component: ComponentName): Drawable? = runCatching {

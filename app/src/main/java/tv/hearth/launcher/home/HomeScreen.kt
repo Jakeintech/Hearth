@@ -118,6 +118,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     if (!grid) pictured = focused
     // A folder is pictured by the first app in it.
     val art = rememberArt(model.folderApps(pictured?.key).firstOrNull() ?: pictured)
+    val hero = rememberHero(model.folderApps(pictured?.key).firstOrNull() ?: pictured)
     val image = remember(pictured?.key, pictures) { pictured?.let { store.imageFor(it.key) } }
     val wallpaper by produceState<Bitmap?>(null, model.wallpaper) {
         value = model.wallpaper?.let { withContext(Dispatchers.IO) { loadSaverImage(context, it) } }
@@ -281,7 +282,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             true
         },
     ) {
-        Backdrop(pictured, art?.image, art?.icon, image, wallpaper = wide ?: wallpaper)
+        Backdrop(pictured, hero, art?.icon, image, wallpaper = wide ?: wallpaper)
         // The row of cards stands on the plain dark ground, as the grid does.
         Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = if (style == ShelfStyle.Row) 1f else gridness()) })
         // One tall page, moved as a whole: nothing is laid out again while it scrolls.

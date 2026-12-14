@@ -65,7 +65,7 @@ fun Backdrop(
 }
 
 /** The big card's height in dp: full size only when the picture has the pixels for it. */
-fun cardHeight(pixels: Int, density: Float): Float = minOf(190f, pixels * 1.3f / density)
+fun cardHeight(pixels: Int, density: Float): Float = minOf(190f, pixels / density)
 
 @Composable
 private fun Generated(art: Bitmap?, icon: Bitmap?) {
