@@ -177,6 +177,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     var showsPosters by mutableStateOf(settings.posters)
         private set
 
+    var playsSounds by mutableStateOf(settings.sounds)
+        private set
+
+    fun chooseSounds(on: Boolean) {
+        settings.sounds = on
+        playsSounds = on
+    }
+
     fun startMove(key: String) {
         moving = key
         focus(key)

@@ -68,7 +68,7 @@ can check) and has no code that reads one. To take it away:
 
 **Sounds** (optional): the project ships none. Put your own 16-bit WAV files in
 `app/src/main/assets/sounds/` before installing: `scroll.wav` (a seamless loop, held while you move),
-`select.wav` and `back.wav`. That folder is ignored by git. The TV's "system sounds" setting mutes them.
+`select.wav` and `back.wav`. That folder is ignored by git. Turn them off under Sounds in Hearth's settings.
 
 **A spare remote button** (a TV maker's own, say) can open any app, once the Home button service is on:
 

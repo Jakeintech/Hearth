@@ -6,8 +6,8 @@ import android.media.SoundPool
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.runtime.staticCompositionLocalOf
+import tv.hearth.launcher.settings.HearthSettings
 
 interface Sounds {
     fun moved()
@@ -103,10 +103,13 @@ private class PoolSpeaker(context: Context) : Speaker {
 
 private var shared: LoopingSounds? = null
 
-/** One per process. Silent when the TV's own "system sounds" are turned off. */
+/** Hearth's own switch, not the TV's "system sounds", which some TVs ship turned off. */
+fun soundsWanted(context: Context): Boolean = HearthSettings(context).sounds
+
+/** One per process. */
 fun appSounds(context: Context): LoopingSounds = shared ?: context.applicationContext.let { app ->
     LoopingSounds(
         PoolSpeaker(app), Handler(Looper.getMainLooper()),
-        { Settings.System.getInt(app.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1 },
+        { soundsWanted(app) },
     ).also { shared = it }
 }

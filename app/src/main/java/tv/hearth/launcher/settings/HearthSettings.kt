@@ -11,6 +11,11 @@ class HearthSettings(private val context: Context) {
         get() = prefs.getInt("columns", 6).coerceIn(4, 6)
         set(value) = prefs.edit().putInt("columns", value.coerceIn(4, 6)).apply()
 
+    /** Whether moving and choosing make a sound, where the build has sounds. */
+    var sounds: Boolean
+        get() = prefs.getBoolean("sounds", true)
+        set(value) = prefs.edit().putBoolean("sounds", value).apply()
+
     /** Whether apps' posters are shown. Off means no network use at all. */
     var posters: Boolean
         get() = prefs.getBoolean("posters", true)
