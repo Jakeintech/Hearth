@@ -12,17 +12,17 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
-/** Back on the first app shows the TV's own screensaver, such as moving flyovers, when it has one. */
+/** Back on the first app shows moving flyovers when Aerial Views is installed. */
 @RunWith(RobolectricTestRunner::class)
 class SaverActivityTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val tv = ComponentName("com.android.systemui", "com.android.systemui.Somnambulator")
+    private val flyovers = ComponentName("com.neilturner.aerialviews", "com.neilturner.aerialviews.ui.screensaver.TestActivity")
 
-    @Test fun onATvThatCanStartItsScreensaver_thatOneStarts() {
-        shadowOf(app.packageManager).addActivityIfNotPresent(tv)
+    @Test fun withAerialViews_itsFlyoversPlay() {
+        shadowOf(app.packageManager).addActivityIfNotPresent(flyovers)
         shadowOf(app).checkActivities(true)
         val saver = Robolectric.buildActivity(SaverActivity::class.java).create().get()
-        assertEquals(tv, shadowOf(app).nextStartedActivity?.component)
+        assertEquals(flyovers, shadowOf(app).nextStartedActivity?.component)
         assertTrue(saver.isFinishing)
     }
 
