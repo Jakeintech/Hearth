@@ -35,8 +35,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import tv.hearth.launcher.apps.AppEntry
 
-private data class Scene(val app: AppEntry?, val art: Bitmap?, val icon: Bitmap?, val image: File?)
-
 /** What fills the screen behind Home: the owner's picture, or colours and art made from the icon. */
 @Composable
 fun Backdrop(
@@ -54,13 +52,16 @@ fun Backdrop(
         }
         return
     }
-    Crossfade(Scene(app, art, icon, image), modifier.fillMaxSize(), tween(400), label = "backdrop") { scene ->
-        val picture by produceState<Bitmap?>(null, scene.image, scene.image?.lastModified()) {
-            value = scene.image?.let { withContext(Dispatchers.IO) { decodeBackdrop(it) } }
-        }
+    // Changed at once: this is what moving along a row redraws, and fading two full screens into
+    // each other cost the TV a third of every frame.
+    val picture by produceState<Bitmap?>(null, app?.key, image, image?.lastModified()) {
+        value = null
+        value = image?.let { withContext(Dispatchers.IO) { decodeBackdrop(it) } }
+    }
+    Box(modifier.fillMaxSize()) {
         picture?.let {
             Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } ?: Generated(scene.art, scene.icon)
+        } ?: Generated(art, icon)
     }
 }
 

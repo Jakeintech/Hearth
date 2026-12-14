@@ -2,32 +2,33 @@ package tv.hearth.launcher.home
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.BitmapShader
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
-import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import tv.hearth.launcher.backdrop.BackdropColors
-import tv.hearth.launcher.ui.smoothBorder
 
 private const val SOURCE_WIDTH = 120
 private const val SOURCE_HEIGHT = 68
@@ -62,24 +63,24 @@ fun GlassPanel(
 ) {
     var position by remember { mutableStateOf(Offset.Zero) }
     val screen = LocalContext.current.resources.displayMetrics
+    val shader = remember(source) { source?.let { BitmapShader(it.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) } }
+    val matrix = remember { Matrix() }
     Box(
         modifier
             .onGloballyPositioned { position = it.positionInRoot() }
-            // A plain rounded clip is free on the GPU; a continuous-corner one is not.
-            .clip(RoundedCornerShape(radius))
-            .smoothBorder(1.dp, Color.White.copy(alpha = 0.16f), radius),
-    ) {
-        ComposeCanvas(Modifier.matchParentSize()) {
-            if (source != null) {
-                drawImage(
-                    source,
-                    dstOffset = IntOffset(-position.x.toInt(), -position.y.toInt()),
-                    dstSize = IntSize(screen.widthPixels, screen.heightPixels),
-                )
-            }
-            // Smoked glass, as on tvOS: the artwork shows through, darkened.
-            drawRect(Color.Black.copy(alpha = 0.28f))
-        }
-        content()
-    }
+            // Rounded shapes filled directly: clipping a full-screen picture to the panel cost far more.
+            .drawBehind {
+                val corner = CornerRadius(radius.toPx())
+                if (shader != null && source != null) {
+                    matrix.setScale(screen.widthPixels.toFloat() / source.width, screen.heightPixels.toFloat() / source.height)
+                    matrix.postTranslate(-position.x, -position.y)
+                    shader.setLocalMatrix(matrix)
+                    drawRoundRect(ShaderBrush(shader), cornerRadius = corner)
+                }
+                // Smoked glass, as on tvOS: the artwork shows through, darkened.
+                drawRoundRect(Color.Black.copy(alpha = 0.28f), cornerRadius = corner)
+                drawRoundRect(Color.White.copy(alpha = 0.16f), cornerRadius = corner, style = Stroke(1.dp.toPx()))
+            },
+        content = content,
+    )
 }
