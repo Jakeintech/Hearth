@@ -52,6 +52,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,7 +83,7 @@ import tv.hearth.launcher.ui.smoothBackground
 // Measured from Apple's tvOS 26 Home, on a 960 by 540 canvas.
 private val ShelfSide = 20.dp
 private val Side = 45.dp
-private val Gap = 20.dp
+private val Gap = 24.dp
 private val ShelfTop = 392.dp
 private val ShelfPadding = 19.dp
 private val ScrollMargin = 40.dp
@@ -100,6 +104,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     val requesters = remember { HashMap<String, FocusRequester>() }
+    val bounds = remember { HashMap<String, IntRect>() }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val key = pickingFor
@@ -140,7 +145,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         arranged = true
     }
 
-    val tiles = Tiles(model, tileWidth, requesters, onMenu = { menuFor = it })
+    val tiles = Tiles(model, tileWidth, requesters, bounds, onMenu = { menuFor = it })
     Box(Modifier.fillMaxSize().moveKeys(model)) {
         Backdrop(focused, art?.image, art?.icon, image)
         val density = LocalDensity.current
@@ -183,7 +188,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         val isFolder = key.startsWith(FOLDER_KEY_PREFIX)
         val canPick = remember { Intent(Intent.ACTION_GET_CONTENT).setType("image/*").resolveActivity(context.packageManager) != null }
         val folderName = stringResource(R.string.folder_name)
-        fun item(label: String, pick: () -> Unit) = MenuItem(label) {
+        fun item(label: String, destructive: Boolean = false, pick: () -> Unit) = MenuItem(label, destructive) {
             menuFor = null
             pick()
         }
@@ -206,10 +211,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
                 MenuAction.Hide -> listOf(item(label) { model.hide(key) })
                 MenuAction.ChangeBackdrop -> listOf(item(label) { pickingFor = key; picker.launch("image/*") })
                 MenuAction.ClearBackdrop -> listOf(item(label) { store.clear(key); pictures++ })
-                MenuAction.Uninstall -> listOf(item(label) { model.uninstall(key) })
+                MenuAction.Uninstall -> listOf(item(label, destructive = true) { model.uninstall(key) })
             }
         }
-        TileMenu(menuApp.label, items, onDismiss = { menuFor = null })
+        TileMenu(bounds[key] ?: IntRect.Zero, items, onDismiss = { menuFor = null })
     }
 }
 
@@ -242,6 +247,7 @@ private class Tiles(
     val model: HomeViewModel,
     val width: Dp,
     val requesters: HashMap<String, FocusRequester>,
+    val bounds: HashMap<String, IntRect>,
     val onMenu: (String) -> Unit,
 )
 
@@ -273,7 +279,9 @@ private fun TileRow(tiles: Tiles, apps: List<AppEntry>, modifier: Modifier, firs
                         app,
                         onClick = { model.launch(app.key) },
                         onFocus = { model.focus(app.key) },
-                        modifier = Modifier.fillMaxWidth().then(
+                        modifier = Modifier.fillMaxWidth().onGloballyPositioned {
+                            tiles.bounds[app.key] = IntRect(it.positionOnScreen().round(), it.size)
+                        }.then(
                             if (first != null && index == 0) Modifier.focusRequester(first) else Modifier,
                         ),
                         focusRequester = requester,

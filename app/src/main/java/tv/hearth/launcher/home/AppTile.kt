@@ -1,6 +1,15 @@
 package tv.hearth.launcher.home
 
 import android.content.ComponentName
+import tv.hearth.launcher.ui.LocalReducedMotion
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import tv.hearth.launcher.ui.smoothBorder
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
@@ -66,7 +75,7 @@ fun rememberArt(app: AppEntry?): Art? {
     return art
 }
 
-private val TileShape = RoundedCornerShape(10.dp)
+private val TileShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun AppTile(
@@ -81,17 +90,29 @@ fun AppTile(
     inside: List<AppEntry>? = null,
 ) {
     val art = rememberArt(app.takeIf { inside == null })
+    // A held tile rocks, as on tvOS. With motion reduced it keeps still and takes an outline.
+    val still = LocalReducedMotion.current
+    val rock = remember { Animatable(0f) }
+    LaunchedEffect(moving, still) {
+        if (moving && !still) {
+            rock.animateTo(1.2f, tween(90))
+            rock.animateTo(-1.2f, infiniteRepeatable(tween(180, easing = LinearEasing), RepeatMode.Reverse))
+        } else {
+            rock.snapTo(0f)
+        }
+    }
     Pressable(
         onClick, modifier.aspectRatio(5f / 3f),
-        onLongClick = onLongClick, focusRequester = focusRequester, focusedScale = if (moving) 1.24f else 1.16f, label = app.label,
+        onLongClick = onLongClick, focusRequester = focusRequester, focusedScale = 1.21f, label = app.label,
     ) { state ->
         if (state.focused) onFocus()
         Box(
             Modifier.fillMaxSize()
+                .graphicsLayer { rotationZ = rock.value }
                 .shadow(if (state.focused) 18.dp else 0.dp, TileShape)
                 .clip(TileShape)
                 .background(Color(0xFF3A3A3C))
-                .then(if (moving) Modifier.smoothBorder(3.dp, Palette.Focus, 10.dp) else Modifier),
+                .then(if (moving && still) Modifier.smoothBorder(3.dp, Palette.Focus, 14.dp) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             when {
