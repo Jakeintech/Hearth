@@ -79,6 +79,8 @@ Hearth asks for the posters permission the first time it opens. For the Home but
 
 ## What to expect
 
+- **Updating Hearth can switch the Home button off** on some TVs (seen on the TCL). Run
+  `scripts/install.sh <serial> --home` again.
 - **After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service and Home
   goes back to Google TV.** There is no fix yet. See [device notes](docs/device-notes.md).
 - Do not disable Google's launcher to work around it: on a TCL this can leave the remote unable to
