@@ -1,5 +1,6 @@
 package tv.hearth.launcher.home
 
+import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.now.NowCard
 import tv.hearth.launcher.now.NowPlaying
 import java.io.File
@@ -232,7 +233,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         arranged = true
     }
 
+    val sounds = LocalSounds.current
     BackHandler(model.moving == null) {
+        sounds.back()
         if (full) {
             wantsFull = false
             runCatching { requesters[state.focused]?.requestFocus() }

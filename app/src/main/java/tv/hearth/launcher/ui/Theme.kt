@@ -1,6 +1,8 @@
 // Adapted from Aerial (MIT). See THIRD_PARTY_NOTICES.md.
 package tv.hearth.launcher.ui
 
+import tv.hearth.launcher.sound.appSounds
+import tv.hearth.launcher.sound.LocalSounds
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.Composable
@@ -140,5 +142,9 @@ fun HearthTheme(content: @Composable () -> Unit) {
     val reduced = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    CompositionLocalProvider(LocalReducedMotion provides reduced, content = content)
+    CompositionLocalProvider(
+        LocalReducedMotion provides reduced,
+        LocalSounds provides remember { appSounds(context) },
+        content = content,
+    )
 }

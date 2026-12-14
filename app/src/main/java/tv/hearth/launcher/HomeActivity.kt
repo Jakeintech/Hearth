@@ -1,5 +1,6 @@
 package tv.hearth.launcher
 
+import tv.hearth.launcher.sound.appSounds
 import tv.hearth.launcher.home.TV_LISTINGS
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
@@ -69,6 +70,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        appSounds(this).hush(700)
         // Recorded a moment later, so that a crash while the screen is first drawn does not count.
         main.postDelayed(healthy, HEALTHY_AFTER_MILLIS)
         // Settings may have changed the row length, the wallpaper or what is hidden.

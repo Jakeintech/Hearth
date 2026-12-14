@@ -3,6 +3,9 @@ package tv.hearth.launcher.home
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.runtime.CompositionLocalProvider
+import tv.hearth.launcher.sound.LocalSounds
+import tv.hearth.launcher.sound.Sounds
 import tv.hearth.launcher.shelf.PosterImages
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -36,6 +39,12 @@ class HomeNavigationTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val context = RuntimeEnvironment.getApplication()
     private lateinit var model: HomeViewModel
+    private val noises = mutableListOf<String>()
+    private val heard = object : Sounds {
+        override fun moved() { noises += "move" }
+        override fun selected(): Boolean { noises += "select"; return true }
+        override fun back() { noises += "back" }
+    }
 
     /** Apple draws one kind of top shelf or the other; here the picture's width decides. */
     private val images = PosterImages(java.nio.file.Files.createTempDirectory("posters").toFile()) { url ->
@@ -56,7 +65,7 @@ class HomeNavigationTest {
             )
         }
         model = HomeViewModel(context).also { it.reload() }
-        rule.setContent { HomeScreen(model, homePresses = 0, images = images) }
+        rule.setContent { CompositionLocalProvider(LocalSounds provides heard) { HomeScreen(model, homePresses = 0, images = images) } }
         rule.waitForIdle()
     }
 
@@ -222,5 +231,19 @@ class HomeNavigationTest {
         assertFocus("Now playing: A song")
         press(listOf(Key.DirectionDown))
         assertFocus("a1")
+    }
+
+    @Test fun aSoundForEachMove_andNoneAtTheEndOfARow() {
+        noises.clear()
+        press(listOf(Key.DirectionRight))
+        assertEquals(listOf("move"), noises)
+        press(listOf(Key.DirectionLeft))
+        noises.clear()
+        press(listOf(Key.DirectionLeft))
+        assertEquals(emptyList<String>(), noises)
+        press(listOf(Key.DirectionRight))
+        noises.clear()
+        back()
+        assertEquals(listOf("back", "move"), noises)
     }
 }

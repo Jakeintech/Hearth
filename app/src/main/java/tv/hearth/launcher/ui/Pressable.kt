@@ -1,6 +1,7 @@
 // Adapted from Aerial (MIT). See THIRD_PARTY_NOTICES.md.
 package tv.hearth.launcher.ui
 
+import tv.hearth.launcher.sound.LocalSounds
 import android.view.KeyEvent as NativeKeyEvent
 import android.view.SoundEffectConstants
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,6 +63,7 @@ fun Pressable(
     val state = remember { PressState() }
     val ownRequester = remember { FocusRequester() }
     val view = LocalView.current
+    val sounds = LocalSounds.current
     val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(
         targetValue = when {
@@ -77,6 +79,7 @@ fun Pressable(
         modifier
             .focusRequester(focusRequester ?: ownRequester)
             .onFocusChanged {
+                if (it.isFocused && !state.focused) sounds.moved()
                 state.focused = it.isFocused
                 if (!it.isFocused) {
                     state.pressed = false
@@ -102,7 +105,7 @@ fun Pressable(
                         state.pressed = false
                         state.armed = false
                         if (click) {
-                            view.playSoundEffect(SoundEffectConstants.CLICK)
+                            if (!sounds.selected()) view.playSoundEffect(SoundEffectConstants.CLICK)
                             onClick()
                         }
                         true
