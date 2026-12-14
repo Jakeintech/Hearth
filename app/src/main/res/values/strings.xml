@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Hearth</string>
+    <string name="home_key_label">Hearth Home button</string>
+    <string name="home_key_description">Opens Hearth when you press Home. It reads nothing on screen and reacts to no other button.</string>
 </resources>

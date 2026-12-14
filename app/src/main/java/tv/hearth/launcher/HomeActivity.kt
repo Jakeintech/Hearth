@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import tv.hearth.launcher.home.HomeHealth
 
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,5 +23,10 @@ class HomeActivity : ComponentActivity() {
                 BasicText(stringResource(R.string.app_name), style = TextStyle(Color.White, 48.sp))
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        HomeHealth(this).resumed()
     }
 }
