@@ -91,6 +91,11 @@ object Type {
         fontFamily = InterText, fontWeight = FontWeight.W600,
         letterSpacing = 0.05.em, color = Palette.Label,
     )
+    /** A film's or show's name over full-screen art. */
+    val Hero = TextStyle(
+        fontFamily = InterDisplay, fontWeight = FontWeight.W800,
+        fontSize = 48.sp, lineHeight = 52.sp, letterSpacing = (-0.025).em, color = Palette.Label,
+    )
     val LargeTitle = TextStyle(
         fontFamily = InterDisplay, fontWeight = FontWeight.W600,
         fontSize = 26.sp, letterSpacing = (-0.015).em, color = Palette.Label,

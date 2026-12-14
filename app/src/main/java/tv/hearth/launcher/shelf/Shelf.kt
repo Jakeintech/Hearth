@@ -134,7 +134,7 @@ fun FullScreenShelf(
             BasicText(
                 poster.title,
                 Modifier.align(Alignment.BottomStart).padding(start = 45.dp, end = 300.dp, bottom = 52.dp),
-                style = Type.LargeTitle.copy(color = Palette.Label), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = Type.Hero, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 posters.indices.forEach { i ->
