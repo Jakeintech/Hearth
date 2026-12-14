@@ -60,11 +60,13 @@ fun loadArt(context: Context, app: AppEntry): Art? = runCatching {
     val component = ComponentName(app.key, app.activity)
     val icon = pm.getActivityIcon(component).render(384, 384)
     val banner = sharpBanner(pm, component) ?: pm.getActivityBanner(component) ?: pm.getApplicationBanner(app.key)
+    // Hardware copies reach the GPU on this thread, so no frame waits for an upload.
+    fun Bitmap.uploaded() = copy(Bitmap.Config.HARDWARE, false) ?: this
     Art(
-        banner?.let {
+        (banner?.let {
             val width = bannerWidth(it.intrinsicWidth, vector = it is VectorDrawable)
             it.render(width, width * 9 / 16)
-        } ?: icon,
+        } ?: icon).uploaded(),
         icon, banner != null,
     )
 }.getOrNull()

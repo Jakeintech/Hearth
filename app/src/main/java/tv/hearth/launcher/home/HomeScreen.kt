@@ -134,7 +134,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     }
     // The pictured app's posters, stepping through them while nobody is browsing.
     val images = remember { PosterImages(File(context.cacheDir, "posters")) }
-    val shelf = if (grid) emptyList() else model.posters[pictured?.key].orEmpty()
+    // Only once focus has rested: running along the dock loads nothing.
+    val settled = rested(pictured?.key, REST_MILLIS)
+    val shelf = if (grid) emptyList() else model.posters[settled].orEmpty()
     var card by remember(pictured?.key) { mutableIntStateOf(0) }
     var onShelf by remember { mutableStateOf(false) }
     val cards = remember(pictured?.key) { HashMap<Int, FocusRequester>() }
@@ -331,6 +333,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     }
 }
 
+private const val REST_MILLIS = 400L
 private val GridGround = Color(0xFF17171A)
 private val GridShelf = Color(0xFF454549)
 
@@ -356,6 +359,17 @@ private fun Clock(modifier: Modifier) {
             BasicText(time, style = Type.SmallClock.copy(fontSize = 13.sp, color = if (press.focused) Palette.OnFocus else Palette.Label))
         }
     }
+}
+
+/** [value] once it has held for [millis]; null while it is still changing. */
+@Composable
+internal fun <T> rested(value: T, millis: Long): T? {
+    var settled by remember { mutableStateOf<T?>(null) }
+    LaunchedEffect(value) {
+        delay(millis)
+        settled = value
+    }
+    return settled.takeIf { it == value }
 }
 
 /** What every row of tiles needs, on Home and inside a folder. */

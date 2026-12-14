@@ -102,6 +102,7 @@ class HomeNavigationTest {
     private fun publish() {
         val posters = listOf("First film", "Second film").map { tv.hearth.launcher.shelf.Poster(it, "https://x.test/$it.jpg", null, false) }
         rule.runOnIdle { model.showPosters(mapOf("a1" to posters)) }
+        rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
     }
 

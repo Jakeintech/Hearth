@@ -2,6 +2,7 @@ package tv.hearth.launcher.shelf
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URL
@@ -16,6 +17,10 @@ private const val KEPT = 80
  * that uses the network. Https only; what comes back is size-capped and must be a picture.
  */
 class PosterImages(private val dir: File, private val fetch: (String) -> ByteArray? = ::download) {
+    private val memory = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.width * value.height * 4
+    }
+
     /** The picture at [url], no wider than about [width]. Blocks: call off the main thread. */
     fun load(url: String, width: Int = 1920): Bitmap? = runCatching {
         if (!url.startsWith("https://")) return null
@@ -32,7 +37,11 @@ class PosterImages(private val dir: File, private val fetch: (String) -> ByteArr
         val source = bounds { BitmapFactory.decodeFile(file.path, it) }
         var sample = 1
         while (source / (sample * 2) >= width) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        // A hardware bitmap goes to the GPU here, on this thread, not while a frame is being drawn.
+        memory.get("${file.name}@$sample") ?: BitmapFactory.decodeFile(
+            file.path,
+            BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.HARDWARE },
+        )?.also { memory.put("${file.name}@$sample", it) }
     }.getOrNull()
 
     private fun bounds(decode: (BitmapFactory.Options) -> Unit): Int =
