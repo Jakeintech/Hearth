@@ -8,6 +8,8 @@ adb=${ADB:-adb}
 apk=${APK:-$root/app/build/outputs/apk/release/app-release.apk}
 [ -f "$apk" ] || (cd "$root" && ./gradlew assembleRelease)
 "$adb" -s "$serial" install -r "$apk"
+# A sideloaded app starts out half-interpreted, which on a TV is the difference between stutter and smooth.
+"$adb" -s "$serial" shell cmd package compile -m speed -f tv.hearth.launcher >/dev/null
 [ "${2:-}" = "--home" ] || exit 0
 
 get() { "$adb" -s "$serial" shell settings get secure "$1" | tr -d '\r'; }

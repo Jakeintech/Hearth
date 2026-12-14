@@ -28,6 +28,7 @@ value() { cat "$work/settings/$1" 2>/dev/null || echo unset; }
 
 ./install.sh tv1 >/dev/null || fail "plain install"
 grep -q "install -r" "$work/calls" || fail "did not install"
+grep -q "shell cmd package compile -m speed -f tv.hearth.launcher" "$work/calls" || fail "did not compile ahead of time"
 [ "$(value enabled_accessibility_services)" = unset ] || fail "changed Home without --home"
 
 echo other/.Service > "$work/settings/enabled_accessibility_services"

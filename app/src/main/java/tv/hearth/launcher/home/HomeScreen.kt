@@ -27,23 +27,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import android.widget.Toast
 import android.content.Intent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +44,17 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Canvas
+import tv.hearth.launcher.saver.SaverActivity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.compose.BackHandler
 import android.graphics.Bitmap
 import tv.hearth.launcher.saver.loadSaverImage
 import androidx.compose.ui.unit.round
@@ -86,23 +89,27 @@ import tv.hearth.launcher.ui.smoothBackground
 private val ShelfSide = 20.dp
 private val Side = 45.dp
 private val Gap = 24.dp
-private val ShelfTop = 392.dp
+private val ShelfTop = 393.dp
 private val ShelfPadding = 19.dp
-private val ScrollMargin = 40.dp
+/** At rest the first grid row peeks a little higher than it sits once scrolled, as on tvOS. */
+private val RestLift = 15.dp
 
 /** [homePresses] changes each time Home is pressed while already on Home: back to the top. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     val context = LocalContext.current
     val state = model.state
     val focused = model.entry(state.focused)
-    // A folder is pictured by the first app in it.
-    val art = rememberArt(model.folderApps(state.focused).firstOrNull() ?: focused)
     val store = remember { BackdropStore(context.getExternalFilesDir("backdrops") ?: context.filesDir) }
     // Bumped when a picture is chosen or cleared, so it is looked up again.
     var pictures by remember { mutableIntStateOf(0) }
-    val image = remember(focused?.key, pictures) { focused?.let { store.imageFor(it.key) } }
+    // The art stands still while the grid is browsed, where it cannot be seen.
+    var pictured by remember { mutableStateOf<AppEntry?>(null) }
+    var grid by remember { mutableStateOf(false) }
+    if (!grid) pictured = focused
+    // A folder is pictured by the first app in it.
+    val art = rememberArt(model.folderApps(pictured?.key).firstOrNull() ?: pictured)
+    val image = remember(pictured?.key, pictures) { pictured?.let { store.imageFor(it.key) } }
     val wallpaper by produceState<Bitmap?>(null, model.wallpaper) {
         value = model.wallpaper?.let { withContext(Dispatchers.IO) { loadSaverImage(context, it) } }
     }
@@ -127,16 +134,29 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             glassSource(picture, colors).asImageBitmap()
         }
     }
-    val list = rememberLazyListState()
     val first = remember { FocusRequester() }
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     // The side margins and the gaps between tiles.
     val tileWidth = (screenWidth - Side * 2 - Gap * (model.columns - 1)) / model.columns
 
+    val home = state.dock + state.rows.flatten()
+    val tileHeight = tileWidth * 3 / 5
+    val row = home.indexOfFirst { it.key == state.focused }.coerceAtLeast(0) / model.columns
+    var target by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(row, model.columns) { target = scrollFor(row, target, tileHeight.value) }
+    val scrolled = animateFloatAsState(target, spring(stiffness = 300f, dampingRatio = 1f), label = "scroll")
+    // 0 on the resting page, 1 once the grid has taken over the screen.
+    val arriving = scrollFor(1, 0f, tileHeight.value)
+    fun gridness() = (scrolled.value / arriving).coerceIn(0f, 1f)
+    grid = target > 0f
+    val plain = remember { ImageBitmap(1, 1).also { Canvas(it).drawRect(0f, 0f, 1f, 1f, Paint().apply { color = GridShelf }) } }
+    val clock = remember { FocusRequester() }
+    var onClock by remember { mutableStateOf(false) }
+
     // Home was pressed, or has its first apps: back to the top, on the first of them.
     LaunchedEffect(state.dock.isNotEmpty(), homePresses) {
         if (state.dock.isNotEmpty()) {
-            list.scrollToItem(0)
+            target = 0f
             runCatching { first.requestFocus() }
         }
     }
@@ -150,37 +170,68 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         arranged = true
     }
 
-    val tiles = Tiles(model, tileWidth, requesters, bounds, onMenu = { menuFor = it })
-    Box(Modifier.fillMaxSize().moveKeys(model)) {
-        Backdrop(focused, art?.image, art?.icon, image, wallpaper = wallpaper)
-        val density = LocalDensity.current
-        val scrolling = remember(density) {
-            object : BringIntoViewSpec {
-                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                    with(density) { shelfScroll(offset, size, containerSize, ScrollMargin.toPx(), (ShelfTop + ShelfPadding).toPx()) }
-            }
+    BackHandler(model.moving == null) {
+        if (onClock || state.focused != state.dock.firstOrNull()?.key) {
+            runCatching { first.requestFocus() }
+        } else {
+            context.startActivity(Intent(context, SaverActivity::class.java))
         }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides scrolling) {
-        LazyColumn(
-            state = list,
-            contentPadding = PaddingValues(bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(Gap),
+    }
+
+    // Arrows go where tvOS takes them: rows stop at their ends, and a short last row takes its end.
+    fun arrow(dir: Dir) {
+        if (onClock) {
+            if (dir == Dir.Down) runCatching { requesters[state.focused]?.requestFocus() }
+            return
+        }
+        val index = home.indexOfFirst { it.key == state.focused }
+        val next = neighbor(index, dir, model.columns, home.size)
+        if (next != null) runCatching { requesters[home[next].key]?.requestFocus() }
+        else if (dir == Dir.Up) runCatching { clock.requestFocus() }
+    }
+
+    val tiles = Tiles(model, tileWidth, requesters, bounds, onMenu = { menuFor = it })
+    Box(
+        Modifier.fillMaxSize().moveKeys(model).onPreviewKeyEvent { event ->
+            val dir = when (event.key) {
+                Key.DirectionUp -> Dir.Up
+                Key.DirectionDown -> Dir.Down
+                Key.DirectionLeft -> Dir.Left
+                Key.DirectionRight -> Dir.Right
+                else -> return@onPreviewKeyEvent false
+            }
+            if (event.type == KeyEventType.KeyDown) arrow(dir)
+            true
+        },
+    ) {
+        Backdrop(pictured, art?.image, art?.icon, image, wallpaper = wallpaper)
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = gridness()) })
+        // One tall page, moved as a whole: nothing is laid out again while it scrolls.
+        Column(
+            Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                .graphicsLayer { translationY = -scrolled.value.dp.toPx() },
         ) {
-            // The artwork has the top of the screen to itself; the shelf sits low, with the next row peeking.
-            item { Spacer(Modifier.height(ShelfTop - Gap)) }
-            if (state.dock.isNotEmpty()) item {
-                GlassPanel(glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
+            Spacer(Modifier.height(ShelfTop))
+            if (state.dock.isNotEmpty()) {
+                GlassPanel(if (grid) plain else glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
                     TileRow(tiles, state.dock, Modifier.fillMaxWidth().padding(horizontal = Side - ShelfSide, vertical = ShelfPadding), first)
                 }
-            } else item {
+            } else {
                 BasicText(stringResource(R.string.no_apps), Modifier.padding(horizontal = Side), style = Type.LargeTitle)
             }
-            itemsIndexed(state.rows) { _, row ->
-                TileRow(tiles, row, Modifier.fillMaxWidth().padding(horizontal = Side), null, names = true)
+            Column(Modifier.graphicsLayer { translationY = -(RestLift.toPx()) * (1f - gridness()) }) {
+                Spacer(Modifier.height(ROW_GAP.dp - ShelfPadding))
+                state.rows.forEach { apps ->
+                    TileRow(tiles, apps, Modifier.fillMaxWidth().height(tileHeight + ROW_GAP.dp).padding(horizontal = Side), null, names = true)
+                }
             }
         }
-        }
-        Clock(Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 26.dp))
+        Clock(
+            Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 26.dp)
+                .graphicsLayer { alpha = 1f - gridness() }
+                .focusRequester(clock)
+                .onFocusChanged { onClock = it.hasFocus },
+        )
     }
 
     model.openFolder?.let { folder ->
@@ -222,6 +273,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
         TileMenu(bounds[key] ?: IntRect.Zero, items, onDismiss = { menuFor = null })
     }
 }
+
+private val GridGround = Color(0xFF17171A)
+private val GridShelf = Color(0xFF454549)
 
 /** The time, top right, as on tvOS. It opens the control panel. */
 @Composable

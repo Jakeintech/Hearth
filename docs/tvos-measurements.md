@@ -12,3 +12,14 @@ and equals one dp on a 1080p Android TV. Numbers only; no Apple artwork is kept 
 | Hold menu | about 234 wide, left edge on the tile's, centred on it; rows about 38; focused row is a white pill |
 | Edit mode | the held tile rocks slightly; no outline |
 | Control Center | right inset 38; large tile 103 square; pills 104 x 48; round buttons 48; 8 apart |
+
+## Scrolling and the remote
+
+Read from the focused element's frame after each press, with 26 apps.
+
+- The dock is the resting page. Leaving it moves the page up 362: dock at 50, first row at 180, rows 130 apart.
+- After that the page moves only when the focused row's top would pass 376 going down, or 90 going up.
+- At rest the first grid row peeks 15 higher than its scrolled spacing.
+- Scrolled, the dock's art is gone, the ground is near black and the shelf is plain grey.
+- Rows do not wrap. Down into a short last row takes its end.
+- Back goes to the first app; Back again starts the screensaver. The TV button goes to the first app.

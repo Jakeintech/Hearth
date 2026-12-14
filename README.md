@@ -5,13 +5,15 @@ A tvOS-inspired home screen for Google TV and Android TV.
 ![The screensaver](docs/images/screensaver.jpg)
 ![Hearth settings](docs/images/settings.jpg)
 
-- A large backdrop for the app in focus, a glass top row, and a grid below it.
+- A large backdrop for the app in focus, a glass top row, and a grid below it, scrolling as tvOS does.
+- Back returns to the first app, and from there starts the screensaver.
 - Hold OK on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
 - Control Center from the clock: screensaver, network, sound, inputs and settings.
 - A screensaver with public-domain photographs from orbit.
 
 It is new. It has been developed on an emulator and tried only briefly on one TV (a TCL Google TV on
-Android 14). Speed has not been measured on a TV yet.
+Android 14), where 95% of frames while scrolling took 24 ms or less, against 46 ms for Google TV's own
+home screen under the same button presses.
 
 ## What it can and cannot do to your TV
 
