@@ -8,7 +8,15 @@ import android.provider.Settings
 import tv.hearth.launcher.R
 
 /** One control: what it says, its symbol, and what OK opens. */
-data class PanelItem(val id: String, val label: String, val icon: Int, val intent: Intent)
+data class PanelItem(val id: String, val label: String, val icon: Int, val intent: Intent, val isInput: Boolean = false)
+
+/** As tvOS Control Center: one large tile, two pills beside it, then round buttons. Inputs keep their names. */
+data class PanelLayout(val large: PanelItem?, val pills: List<PanelItem>, val round: List<PanelItem>, val inputs: List<PanelItem>)
+
+fun panelLayout(items: List<PanelItem>): PanelLayout {
+    val (inputs, system) = items.partition { it.isInput }
+    return PanelLayout(system.firstOrNull(), system.drop(1).take(2), system.drop(3), inputs)
+}
 
 /** Only what this TV can actually open is shown, in the given order. */
 fun panelItems(candidates: List<PanelItem>, resolves: (Intent) -> Boolean): List<PanelItem> =
@@ -37,6 +45,7 @@ fun passthroughInputs(context: Context): List<PanelItem> = runCatching {
             input.loadLabel(context).toString(),
             R.drawable.ic_input,
             Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(input.id)),
+            isInput = true,
         )
     }
 }.getOrDefault(emptyList())
