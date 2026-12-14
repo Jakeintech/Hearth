@@ -75,19 +75,21 @@ fun loadArt(context: Context, app: AppEntry): Art? = runCatching {
 
 /**
  * The picture for the large card behind Home, kept apart from the tile's: a small banner blurs when
- * it is shown that big, so an app that only has one gets its icon there instead.
+ * it is shown that big, so an app with a large icon gets that there instead. An app with neither
+ * gets its banner, at its own size.
  */
 fun loadHero(context: Context, app: AppEntry): Bitmap? = runCatching {
     val pm = context.packageManager
     val component = ComponentName(app.key, app.activity)
     val banner = sharpBanner(pm, component) ?: pm.getActivityBanner(component) ?: pm.getApplicationBanner(app.key)
-    val picture = if (banner != null && bannerFillsCard(banner.pixels(), banner is VectorDrawable)) {
+    val icon = sharpIcon(pm, component) ?: pm.getActivityIcon(component)
+    val size = iconPixels(icon.pixels(), scalable = icon is VectorDrawable || icon is AdaptiveIconDrawable)
+    val fills = banner != null && bannerFillsCard(banner.pixels(), banner is VectorDrawable)
+    val picture = if (banner == null || cardTakesIcon(fills, hasBanner = true, iconPixels = size)) {
+        icon.render(size, size)
+    } else {
         val width = bannerWidth(banner.pixels(), vector = banner is VectorDrawable)
         banner.render(width, width * 9 / 16)
-    } else {
-        val icon = sharpIcon(pm, component) ?: pm.getActivityIcon(component)
-        val size = iconPixels(icon.pixels(), scalable = icon is VectorDrawable || icon is AdaptiveIconDrawable)
-        icon.render(size, size)
     }
     picture.copy(Bitmap.Config.HARDWARE, false) ?: picture
 }.getOrNull()
@@ -110,6 +112,10 @@ private fun sharpIcon(pm: PackageManager, component: ComponentName): Drawable? =
 
 /** The pixels a picture really has: its reported size is scaled to the screen's density. */
 private fun Drawable.pixels(): Int = (this as? BitmapDrawable)?.bitmap?.width ?: intrinsicWidth
+
+/** 380 pixels is the card at its full height. */
+fun cardTakesIcon(bannerFills: Boolean, hasBanner: Boolean, iconPixels: Int): Boolean =
+    !hasBanner || (!bannerFills && iconPixels >= 380)
 
 fun bannerFillsCard(pixels: Int, vector: Boolean): Boolean = vector || pixels >= 640
 

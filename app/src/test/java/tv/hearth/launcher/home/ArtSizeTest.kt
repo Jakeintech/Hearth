@@ -30,4 +30,11 @@ class ArtSizeTest {
         assertEquals(192, iconPixels(192, scalable = false))
         assertEquals(512, iconPixels(1024, scalable = false))
     }
+
+    @Test fun bigCard_takesTheIconOnlyWhenItIsLargeEnoughToStandThere() {
+        assertEquals(true, cardTakesIcon(bannerFills = false, hasBanner = true, iconPixels = 512))
+        assertEquals(false, cardTakesIcon(bannerFills = false, hasBanner = true, iconPixels = 130))
+        assertEquals(false, cardTakesIcon(bannerFills = true, hasBanner = true, iconPixels = 512))
+        assertEquals(true, cardTakesIcon(bannerFills = false, hasBanner = false, iconPixels = 130))
+    }
 }
