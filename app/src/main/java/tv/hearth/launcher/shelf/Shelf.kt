@@ -62,7 +62,7 @@ fun Shelf(
                 key(poster.art) {
                     Pressable(
                         { onOpen(poster) }, Modifier.size(144.dp, 81.dp),
-                        focusRequester = requester(index), focusedScale = 1.14f, label = poster.title,
+                        focusRequester = requester(index), focusedScale = 1.21f, label = poster.title,
                     ) { press ->
                         if (press.focused) onFocus(index)
                         val picture by produceState<Bitmap?>(null, poster.art) {
