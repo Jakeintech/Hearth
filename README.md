@@ -55,6 +55,14 @@ To update later: `git pull`, then step 3 again.
     adb install -r app/build/outputs/apk/release/app-release.apk
     adb shell cmd package compile -m speed -f tv.hearth.launcher    # or it stutters
 
+**A spare remote button** (a TV maker's own, say) can open any app, once the Home button service is on:
+
+    scripts/install.sh <serial> --button 4184=com.example.app
+
+4184 is the TCL TV button on the remote this was tried with. To find another button's number, run
+`adb logcat | grep keyCode=` and press it. To give the button back:
+`adb shell settings delete global hearth_remote_button`.
+
 Hearth asks for the posters permission the first time it opens. For the Home button, turn on
 "Hearth Home button" under the TV's Accessibility settings.
 
@@ -82,7 +90,7 @@ Hearth asks for the posters permission the first time it opens. For the Home but
 - The network is used in one file, `shelf/PosterImages.kt`. No analytics, ads, updater, web server or
   ADB client.
 - The optional Home button service is handed the remote's key presses, as any such service is. It acts
-  only on Home, reads nothing on screen, and stores and sends nothing.
+  only on Home and on a spare button you name, reads nothing on screen, and stores and sends nothing.
 
 The build fails if any other permission appears. Check an APK yourself:
 

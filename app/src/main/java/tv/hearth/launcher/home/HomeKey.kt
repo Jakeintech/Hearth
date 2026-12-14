@@ -11,6 +11,16 @@ fun homeKeyDecision(keyCode: Int, action: Int, canOpen: Boolean): KeyDecision = 
     else -> KeyDecision.Consume
 }
 
+/** A spare button and the app it is to open. */
+data class RemoteButton(val keyCode: Int, val packageName: String)
+
+/** Reads "4184=com.example.app". Home is not for giving away here. */
+fun remoteButton(setting: String?): RemoteButton? {
+    val (code, packageName) = setting?.split('=', limit = 2)?.takeIf { it.size == 2 } ?: return null
+    val keyCode = code.trim().toIntOrNull()?.takeIf { it != KeyEvent.KEYCODE_HOME } ?: return null
+    return packageName.trim().takeIf { it.isNotEmpty() }?.let { RemoteButton(keyCode, it) }
+}
+
 private const val ANSWER_MILLIS = 3_000L
 
 /**

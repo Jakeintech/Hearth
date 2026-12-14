@@ -2,18 +2,24 @@
 # Installs Hearth on one TV.
 #   --home                the Home button opens Hearth
 #   --aerial-screensaver  Aerial Views (installed from the Play Store first) is the screensaver
+#   --button CODE=PACKAGE a spare remote button opens that app (needs --home, now or before)
 set -eu
-usage() { echo "usage: $0 <serial> [--home] [--aerial-screensaver]   (find the serial with: adb devices)" >&2; exit 2; }
+usage() { echo "usage: $0 <serial> [--home] [--aerial-screensaver] [--button CODE=PACKAGE]   (find the serial with: adb devices)" >&2; exit 2; }
 serial=${1:-}
 [ -n "$serial" ] || usage
 shift
-home='' aerial=''
-for option in "$@"; do
-  case $option in
+home='' aerial='' button=''
+while [ $# -gt 0 ]; do
+  case $1 in
     --home) home=1 ;;
     --aerial-screensaver) aerial=1 ;;
+    --button)
+      shift
+      printf %s "${1:-}" | grep -Eq '^[0-9]+=[A-Za-z0-9._]+$' || usage
+      button=$1 ;;
     *) usage ;;
   esac
+  shift
 done
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,4 +62,9 @@ if [ -n "$home" ]; then
   on shell settings put secure enabled_accessibility_services "$services"
   on shell settings put secure accessibility_enabled 1
   echo "Press Home on the remote. Hearth should open."
+fi
+
+if [ -n "$button" ]; then
+  on shell settings put global hearth_remote_button "$button"
+  echo "That remote button now opens ${button#*=}."
 fi
