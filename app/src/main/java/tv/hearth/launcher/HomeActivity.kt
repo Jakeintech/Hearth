@@ -1,5 +1,8 @@
 package tv.hearth.launcher
 
+import tv.hearth.launcher.home.TV_LISTINGS
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,6 +21,8 @@ import tv.hearth.launcher.home.HomeViewModel
 import tv.hearth.launcher.ui.HearthTheme
 
 class HomeActivity : ComponentActivity() {
+    private val askListings = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.loadPosters() }
+
     private val model: HomeViewModel by viewModels()
     private var homePresses by mutableIntStateOf(0)
 
@@ -38,6 +43,15 @@ class HomeActivity : ComponentActivity() {
             addDataScheme("package")
         })
         model.reload()
+        model.loadPosters()
+        // Asked once, the first time: it is what lets apps' posters be shown.
+        val asked = getSharedPreferences("settings", MODE_PRIVATE)
+        if (model.showsPosters && !asked.getBoolean("asked_listings", false) &&
+            checkSelfPermission(TV_LISTINGS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            asked.edit().putBoolean("asked_listings", true).apply()
+            askListings.launch(TV_LISTINGS)
+        }
         setContent { HearthTheme { HomeScreen(model, homePresses) } }
     }
 

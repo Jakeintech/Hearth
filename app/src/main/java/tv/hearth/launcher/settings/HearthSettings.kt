@@ -11,6 +11,11 @@ class HearthSettings(private val context: Context) {
         get() = prefs.getInt("columns", 6).coerceIn(4, 6)
         set(value) = prefs.edit().putInt("columns", value.coerceIn(4, 6)).apply()
 
+    /** Whether apps' posters are shown. Off means no network use at all. */
+    var posters: Boolean
+        get() = prefs.getBoolean("posters", true)
+        set(value) = prefs.edit().putBoolean("posters", value).apply()
+
     /** A bundled picture behind Home, or null for a backdrop made from each app. */
     var wallpaper: String?
         get() = prefs.getString("wallpaper", null)?.takeIf { it in saverImages(context) }

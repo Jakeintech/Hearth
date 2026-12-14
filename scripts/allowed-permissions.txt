@@ -1,2 +1,4 @@
 android.permission.REQUEST_DELETE_PACKAGES
 tv.hearth.launcher.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+android.permission.INTERNET
+android.permission.READ_TV_LISTINGS

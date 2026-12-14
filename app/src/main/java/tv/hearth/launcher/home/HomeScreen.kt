@@ -1,5 +1,8 @@
 package tv.hearth.launcher.home
 
+import java.io.File
+import tv.hearth.launcher.shelf.Shelf
+import tv.hearth.launcher.shelf.PosterImages
 import kotlinx.coroutines.delay
 import java.util.Date
 import androidx.compose.ui.unit.sp
@@ -127,6 +130,28 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             }
         }
     }
+    // The pictured app's posters, stepping through them while nobody is browsing.
+    val images = remember { PosterImages(File(context.cacheDir, "posters")) }
+    val shelf = if (grid) emptyList() else model.posters[pictured?.key].orEmpty()
+    var card by remember(pictured?.key) { mutableIntStateOf(0) }
+    var onShelf by remember { mutableStateOf(false) }
+    val cards = remember(pictured?.key) { HashMap<Int, FocusRequester>() }
+    LaunchedEffect(pictured?.key, shelf.size, onShelf) {
+        while (!onShelf && shelf.size > 1) {
+            delay(6_000)
+            card = (card + 1) % shelf.size
+        }
+    }
+    val poster = shelf.getOrNull(card.coerceAtMost(shelf.lastIndex))
+    var posterArt by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
+    LaunchedEffect(poster?.art) {
+        val url = poster?.art ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { images.load(url) }?.let { posterArt = url to it }
+    }
+    val shown = posterArt?.takeIf { it.first == poster?.art }?.second
+    // Large pictures fill the screen; small ones would blur, so they stand as a card instead.
+    val wide = shown?.takeIf { it.width >= 1280 }
+    val small = shown?.takeIf { it.width < 1280 }
     val glass by produceState<ImageBitmap?>(null, art, image?.path, image?.lastModified(), wallpaper) {
         value = withContext(Dispatchers.Default) {
             val picture = wallpaper ?: image?.let(::decodeBackdrop)
@@ -171,7 +196,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
     }
 
     BackHandler(model.moving == null) {
-        if (onClock || state.focused != state.dock.firstOrNull()?.key) {
+        if (onShelf) {
+            runCatching { requesters[state.focused]?.requestFocus() }
+        } else if (onClock || state.focused != state.dock.firstOrNull()?.key) {
             runCatching { first.requestFocus() }
         } else {
             context.startActivity(Intent(context, SaverActivity::class.java))
@@ -180,14 +207,28 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
 
     // Arrows go where tvOS takes them: rows stop at their ends, and a short last row takes its end.
     fun arrow(dir: Dir) {
+        fun focusCard(i: Int) = runCatching { cards[i]?.requestFocus() }
         if (onClock) {
-            if (dir == Dir.Down) runCatching { requesters[state.focused]?.requestFocus() }
+            if (dir == Dir.Down) {
+                if (shelf.isNotEmpty()) focusCard(card) else runCatching { requesters[state.focused]?.requestFocus() }
+            }
+            return
+        }
+        if (onShelf) {
+            when (dir) {
+                Dir.Left -> if (card > 0) focusCard(card - 1)
+                Dir.Right -> if (card < shelf.lastIndex) focusCard(card + 1)
+                Dir.Up -> runCatching { clock.requestFocus() }
+                Dir.Down -> runCatching { requesters[state.focused]?.requestFocus() }
+            }
             return
         }
         val index = home.indexOfFirst { it.key == state.focused }
         val next = neighbor(index, dir, model.columns, home.size)
         if (next != null) runCatching { requesters[home[next].key]?.requestFocus() }
-        else if (dir == Dir.Up) runCatching { clock.requestFocus() }
+        else if (dir == Dir.Up) {
+            if (shelf.isNotEmpty()) focusCard(card.coerceAtMost(shelf.lastIndex)) else runCatching { clock.requestFocus() }
+        }
     }
 
     val tiles = Tiles(model, tileWidth, requesters, bounds, onMenu = { menuFor = it })
@@ -204,14 +245,25 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int) {
             true
         },
     ) {
-        Backdrop(pictured, art?.image, art?.icon, image, wallpaper = wallpaper)
+        Backdrop(pictured, small ?: art?.image, art?.icon, image, wallpaper = wallpaper ?: wide.takeIf { image == null })
         Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = gridness()) })
         // One tall page, moved as a whole: nothing is laid out again while it scrolls.
         Column(
             Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                 .graphicsLayer { translationY = -scrolled.value.dp.toPx() },
         ) {
-            Spacer(Modifier.height(ShelfTop))
+            Box(Modifier.fillMaxWidth().height(ShelfTop), contentAlignment = Alignment.BottomStart) {
+                val owner = pictured?.key
+                if (shelf.isNotEmpty() && owner != null) {
+                    Shelf(
+                        shelf, card.coerceAtMost(shelf.lastIndex), images,
+                        requester = { cards.getOrPut(it) { FocusRequester() } },
+                        onFocus = { card = it },
+                        onOpen = { model.openPoster(owner, it) },
+                        Modifier.padding(bottom = 10.dp).onFocusChanged { onShelf = it.hasFocus },
+                    )
+                }
+            }
             if (state.dock.isNotEmpty()) {
                 GlassPanel(if (grid) plain else glass, Modifier.fillMaxWidth().padding(horizontal = ShelfSide)) {
                     TileRow(tiles, state.dock, Modifier.fillMaxWidth().padding(horizontal = Side - ShelfSide, vertical = ShelfPadding), first)

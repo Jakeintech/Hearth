@@ -8,6 +8,10 @@
     <!-- Lets "Uninstall" open the system's own confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
+    <!-- Posters: what apps publish for the home screen, and the pictures at the addresses they give. -->
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <queries>
         <intent>
             <action android:name="android.media.tv.TvInputService" />

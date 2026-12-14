@@ -35,4 +35,7 @@
     <string name="settings_back">Back</string>
     <string name="settings_nothing_hidden">No apps are hidden.</string>
     <string name="settings_go_back_steps">1. Open the TV\'s Settings, then Accessibility.\n2. Turn off \"Hearth Home button\".\n3. Press Home. Google TV is back.\nTo remove Hearth, open Settings, Apps, Hearth, Uninstall.</string>
+    <string name="settings_posters">Posters from apps</string>
+    <string name="settings_on">On</string>
+    <string name="settings_off">Off</string>
 </resources>

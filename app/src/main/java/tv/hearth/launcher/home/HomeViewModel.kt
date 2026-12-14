@@ -1,5 +1,13 @@
 package tv.hearth.launcher.home
 
+import tv.hearth.launcher.shelf.readPosters
+import tv.hearth.launcher.shelf.openIntent
+import tv.hearth.launcher.shelf.Poster
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.viewModelScope
+import android.content.pm.PackageManager
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
@@ -116,6 +124,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         reload()
     }
 
+    /** What apps offer to show above the dock, by package. */
+    var posters by mutableStateOf<Map<String, List<Poster>>>(emptyMap())
+        private set
+
+    fun showPosters(byApp: Map<String, List<Poster>>) {
+        posters = byApp
+    }
+
+    /** Reads what apps published, if the owner wants posters and has allowed it. */
+    fun loadPosters() {
+        val app = getApplication<Application>()
+        if (!settings.posters || app.checkSelfPermission(TV_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
+            posters = emptyMap()
+            return
+        }
+        viewModelScope.launch { posters = withContext(Dispatchers.IO) { readPosters(app.contentResolver) } }
+    }
+
+    /** Opens what the poster is for; the app itself if the link leads nowhere. */
+    fun openPoster(app: String, poster: Poster) {
+        val opened = openIntent(poster.intent, app)?.let { intent ->
+            runCatching { getApplication<Application>().startActivity(intent) }.isSuccess
+        } ?: false
+        if (!opened) launch(app)
+    }
+
+    fun choosePosters(on: Boolean) {
+        settings.posters = on
+        showsPosters = on
+        loadPosters()
+    }
+
+    var showsPosters by mutableStateOf(settings.posters)
+        private set
+
     fun startMove(key: String) {
         moving = key
         focus(key)
@@ -171,3 +214,5 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+const val TV_LISTINGS = "android.permission.READ_TV_LISTINGS"

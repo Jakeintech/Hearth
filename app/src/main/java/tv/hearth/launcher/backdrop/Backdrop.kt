@@ -48,7 +48,9 @@ fun Backdrop(
     wallpaper: Bitmap? = null,
 ) {
     if (wallpaper != null) {
-        Image(wallpaper.asImageBitmap(), null, modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Crossfade(wallpaper, modifier.fillMaxSize(), tween(400), label = "wallpaper") {
+            Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         return
     }
     Crossfade(Scene(app, art, icon, image), modifier.fillMaxSize(), tween(400), label = "backdrop") { scene ->

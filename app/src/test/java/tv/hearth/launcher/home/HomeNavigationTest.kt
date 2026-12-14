@@ -30,6 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 class HomeNavigationTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val context = RuntimeEnvironment.getApplication()
+    private lateinit var model: HomeViewModel
 
     @Before fun setUp() {
         val pm = shadowOf(context.packageManager)
@@ -41,7 +42,7 @@ class HomeNavigationTest {
                 IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) },
             )
         }
-        val model = HomeViewModel(context).also { it.reload() }
+        model = HomeViewModel(context).also { it.reload() }
         rule.setContent { HomeScreen(model, homePresses = 0) }
         rule.waitForIdle()
     }
@@ -95,5 +96,30 @@ class HomeNavigationTest {
         back()
         val started = shadowOf(rule.activity).nextStartedActivity
         assertEquals("tv.hearth.launcher.saver.SaverActivity", started?.component?.className)
+    }
+
+    private fun publish() {
+        val posters = listOf("First film", "Second film").map { tv.hearth.launcher.shelf.Poster(it, "https://x.test/$it.jpg", null, false) }
+        rule.runOnIdle { model.showPosters(mapOf("a1" to posters)) }
+        rule.waitForIdle()
+    }
+
+    @Test fun up_fromAnAppWithPosters_entersThem_thenTheClock_andDownComesBack() {
+        publish()
+        press(listOf(Key.DirectionUp))
+        assertFocus("First film")
+        press(listOf(Key.DirectionRight))
+        assertFocus("Second film")
+        press(listOf(Key.DirectionUp))
+        assertFocus("Control Center")
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        assertFocus("a1")
+    }
+
+    @Test fun back_fromThePosters_returnsToTheirApp() {
+        publish()
+        press(listOf(Key.DirectionUp))
+        back()
+        assertFocus("a1")
     }
 }
