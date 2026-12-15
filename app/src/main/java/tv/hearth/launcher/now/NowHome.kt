@@ -77,7 +77,7 @@ fun NowPopup(
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Cover(art, 84.dp)
             Column(Modifier.weight(1f).height(84.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BasicText(now.title, style = Type.Headline.copy(fontSize = 17.sp()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(titleParts(now.title).first, style = Type.Headline.copy(fontSize = 17.sp()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(now.artist, style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
                     Bars((now.title + now.artist).hashCode(), now.playing, colours, Modifier.fillMaxWidth().height(34.dp), count = 30, pulse = pulse)

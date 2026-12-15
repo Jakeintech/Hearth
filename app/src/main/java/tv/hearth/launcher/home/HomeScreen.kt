@@ -424,6 +424,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             true
         },
     ) {
+        // Under the full-screen player nothing of Home needs drawing: a layer with no alpha is skipped by the GPU,
+        // which is a great deal of work saved on a TV that is short of fill rate.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (player && playing != null) 0f else 1f }) {
         Backdrop(pictured, hero, art?.icon, image, wallpaper = wide ?: wallpaper)
         // The row of cards stands on the plain dark ground, as the grid does.
         Box(Modifier.fillMaxSize().drawBehind { drawRect(GridGround, alpha = if (style == ShelfStyle.Row) 1f else gridness()) })
@@ -495,6 +498,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         val owner = pictured?.key
         if (full && owner != null) {
             FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, pictured?.label.orEmpty(), stage, onOpen = { model.openPoster(owner, it) })
+        }
         }
         if (player && playing != null) {
             NowScreen(

@@ -247,7 +247,7 @@ private fun MarbleSky(colours: NowColours, animated: Boolean, pulse: Pulse) {
  * work for the same picture.
  */
 @Composable
-private fun HalfRes(content: @Composable () -> Unit) {
+internal fun HalfRes(content: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(content = { Box(Modifier.fillMaxSize()) { content() } }) { measurables, constraints ->
         val half = androidx.compose.ui.unit.Constraints.fixed((constraints.maxWidth / 2).coerceAtLeast(1), (constraints.maxHeight / 2).coerceAtLeast(1))
         val placeables = measurables.map { it.measure(half) }

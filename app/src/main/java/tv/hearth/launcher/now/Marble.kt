@@ -322,35 +322,45 @@ internal fun Marble(
     val track = remember(lyrics) { lyrics?.let { WordTrack.of(it) }?.takeIf { !it.isEmpty() } }
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
     val notes = listOf(R.drawable.fx_note1, R.drawable.fx_note2, R.drawable.fx_note3, R.drawable.fx_note4).map { ImageBitmap.imageResource(it) }
-    val time = rememberTicker(animated, 40)
+    val time = rememberTicker(animated, 16)
     val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
     val last = remember { longArrayOf(0L, 0L) }
     val palette = remember(colours) { marblePalette(colours) }
-    Canvas(modifier.fillMaxSize()) {
-        val now = time.value
-        if (animated && now != last[0]) {
-            val dt = ((now - last[0]).coerceIn(0L, 100L)) / 1000f
-            last[0] = now
-            val heard = pulse.takeOnset()
-            if (track != null) {
-                // The words steer; the sound adds accents.
-                world.drive(track.pose(where.value(), playing))
-                if (heard != null) world.accent(heard.strength, heard.band)
-            } else if (heard != null) {
-                world.onset(heard.strength, heard.band)
-            } else if (!pulse.live && now - last[1] > (60_000f / (82f + 40f * pulse.energy())).toLong()) {
-                // Nothing to hear: keep a gentle drawn pulse going.
-                last[1] = now
-                world.onset(0.55f, ((now / 700) % 3) / 2f)
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
+        // The soft things (blooms, specks, the far pads) at half resolution: the TV is short of fill rate and
+        // they do not need the pixels. The sharp things (pads, notes, marble) are drawn after, at full size.
+        HalfRes {
+            Canvas(Modifier.fillMaxSize()) {
+                time.value
+                scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm, back = true)
             }
-            world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
-            world.step(dt)
         }
-        scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm)
+        Canvas(Modifier.fillMaxSize()) {
+            val now = time.value
+            if (animated && now != last[0]) {
+                val dt = ((now - last[0]).coerceIn(0L, 100L)) / 1000f
+                last[0] = now
+                val heard = pulse.takeOnset()
+                if (track != null) {
+                    // The words steer; the sound adds accents.
+                    world.drive(track.pose(where.value(), playing))
+                    if (heard != null) world.accent(heard.strength, heard.band)
+                } else if (heard != null) {
+                    world.onset(heard.strength, heard.band)
+                } else if (!pulse.live && now - last[1] > (60_000f / (82f + 40f * pulse.energy())).toLong()) {
+                    // Nothing to hear: keep a gentle drawn pulse going.
+                    last[1] = now
+                    world.onset(0.55f, ((now / 700) % 3) / 2f)
+                }
+                world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
+                world.step(dt)
+            }
+            scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm, back = false)
+        }
     }
 }
 
-private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean) {
+private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean) {
     val w = size.width
     val h = size.height
     if (calm) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = 0.45f })
@@ -362,43 +372,47 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     fun sx(x: Float) = anchorX + (x - world.camX) * unit * spread
     fun sy(y: Float) = anchorY + (y - world.camY) * unit
 
-    // Light blooming round the pads that were just hit: large, soft, added to what is behind.
-    val glows = world.glow.entries.sortedByDescending { it.value }.take(3)
-    for (g in glows) {
-        val centre = Offset(sx(course.x(g.key)), sy(course.y(g.key)))
-        val radius = unit * 2.4f
-        val tint = colours.trio[world.flash[g.key] ?: 0]
-        drawCircle(
-            Brush.radialGradient(listOf(lighten(tint).copy(alpha = (0.42f * g.value).coerceAtMost(0.5f)), Color.Transparent), centre, radius),
-            radius, centre, blendMode = BlendMode.Plus,
-        )
-    }
-
-    // Specks of light rising through the room: livelier songs fill it, brighter ones make more of them.
-    val speck = lighten(colours.third)
-    val shown = (18 + 26 * brightness).toInt().coerceAtMost(world.dust.size)
-    for (n in 0 until shown) {
-        val d = world.dust[n]
-        val twinkle = 0.5f + 0.5f * sin(world.clock * 1.6f + d[3])
-        drawCircle(speck.copy(alpha = (0.12f + 0.4f * world.mood) * twinkle), (1.1f + 1.9f * d[4]).dp.toPx(), Offset(d[0] * w, d[1] * h))
-    }
-
-    // A far layer of dark pads, moving slower than the near ones, for depth.
-    val farStep = 1.1f
-    val farFirst = floor((world.camY * 0.5f - 2.2f) / farStep).toInt()
-    for (k in farFirst..farFirst + 6) {
-        val fy = k * farStep + 0.4f * sin(k * 2.3f)
-        val fx = (if (k.mod(2) == 0) -1.4f else 1.5f) + 0.5f * sin(k * 1.7f)
-        val c = Offset(anchorX + (fx - world.camX * 0.5f) * unit * spread * 0.55f, anchorY + (fy - world.camY * 0.5f) * unit * 0.55f)
-        rotate(if (k.mod(2) == 0) -14f else 14f, c) {
-            drawRoundRect(Color(0xFF10121C).copy(alpha = 0.55f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f))
-            drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f), style = Stroke(1.dp.toPx()))
+    if (back) {
+        // Light blooming round the pads that were just hit: large, soft, added to what is behind.
+        val glows = world.glow.entries.sortedByDescending { it.value }.take(2)
+        for (g in glows) {
+            val centre = Offset(sx(course.x(g.key)), sy(course.y(g.key)))
+            val radius = unit * 2.0f
+            val tint = colours.trio[world.flash[g.key] ?: 0]
+            drawCircle(
+                Brush.radialGradient(listOf(lighten(tint).copy(alpha = (0.42f * g.value).coerceAtMost(0.5f)), Color.Transparent), centre, radius),
+                radius, centre, blendMode = BlendMode.Plus,
+            )
         }
-    }
 
+        // Specks of light rising through the room: livelier songs fill it, brighter ones make more of them.
+        val speck = lighten(colours.third)
+        val shown = (12 + 16 * brightness).toInt().coerceAtMost(world.dust.size)
+        for (n in 0 until shown) {
+            val d = world.dust[n]
+            val twinkle = 0.5f + 0.5f * sin(world.clock * 1.6f + d[3])
+            drawCircle(speck.copy(alpha = (0.12f + 0.4f * world.mood) * twinkle), (1.1f + 1.9f * d[4]).dp.toPx() / 2f, Offset(d[0] * w, d[1] * h))
+        }
+
+        // A far layer of dark pads, moving slower than the near ones, for depth.
+        val farStep = 1.1f
+        val farFirst = floor((world.camY * 0.5f - 2.2f) / farStep).toInt()
+        for (k in farFirst..farFirst + 6) {
+            val fy = k * farStep + 0.4f * sin(k * 2.3f)
+            val fx = (if (k.mod(2) == 0) -1.4f else 1.5f) + 0.5f * sin(k * 1.7f)
+            val c = Offset(anchorX + (fx - world.camX * 0.5f) * unit * spread * 0.55f, anchorY + (fy - world.camY * 0.5f) * unit * 0.55f)
+            rotate(if (k.mod(2) == 0) -14f else 14f, c) {
+                drawRoundRect(Color(0xFF10121C).copy(alpha = 0.55f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f))
+                drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f), style = Stroke(0.5.dp.toPx()))
+            }
+        }
+
+        if (calm) drawContext.canvas.restore()
+        return
+    }
     // The pads: those just passed, the ones the marble is on and heading for, and the ones further down.
-    val first = (world.pad - 2).coerceAtLeast(0)
-    for (j in first..world.pad + 8) {
+    val first = (world.pad - 1).coerceAtLeast(0)
+    for (j in first..world.pad + 6) {
         val glow = world.glow[j] ?: 0f
         val rail = course.isRest(j)
         val cx = sx(course.x(j))
@@ -479,7 +493,7 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     scale(1f + 0.10f * squash, 1f - 0.10f * squash, foot) {
         val centre = Offset(foot.x, foot.y - r * 0.9f)
         val flare = (world.glow[world.target()] ?: 0f).coerceAtMost(1f)
-        val halo = r * 2.4f
+        val halo = r * 1.9f
         drawCircle(
             Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.36f + 0.3f * flare), Color.Transparent), centre, halo),
             halo, centre, blendMode = BlendMode.Plus,

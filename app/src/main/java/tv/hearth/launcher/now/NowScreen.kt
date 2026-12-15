@@ -218,7 +218,7 @@ private fun BoxScope.UpNextPage(now: NowPlaying, art: Bitmap?, index: Int, onTab
     ) {
         Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Cover(art, 220.dp)
-            BasicText(now.title, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(titleParts(now.title).first, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             BasicText(now.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f).height(292.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -247,7 +247,9 @@ private fun BoxScope.MarbleInfo(now: NowPlaying, appName: String, art: Bitmap?) 
         Cover(art, 112.dp)
         Column(Modifier.width(430.dp)) {
             Chip(appName)
-            BasicText(now.title, Modifier.padding(top = 8.dp), style = Type.Hero.copy(fontSize = 32.sp, lineHeight = 35.sp, letterSpacing = (-0.03).em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val (name, detail) = titleParts(now.title)
+            BasicText(name, Modifier.padding(top = 8.dp), style = Type.Hero.copy(fontSize = 32.sp, lineHeight = 35.sp, letterSpacing = (-0.03).em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            detail?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Type.Callout.copy(fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             BasicText(now.artist, style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -268,10 +270,13 @@ private fun BoxScope.InfoPage(now: NowPlaying, appName: String, art: Bitmap?, se
         Cover(art, 268.dp)
         Column(Modifier.weight(1f).height(268.dp), verticalArrangement = Arrangement.Center) {
             Chip(appName)
+            val (name, detail) = titleParts(now.title)
             BasicText(
-                now.title, Modifier.padding(top = 12.dp),
-                style = (if (now.title.length > 28) Type.Hero.copy(fontSize = 40.sp, lineHeight = 43.sp) else Type.Hero.copy(fontSize = 54.sp, lineHeight = 56.sp)).copy(letterSpacing = (-0.035).em), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                name, Modifier.padding(top = 12.dp),
+                style = (if (name.length > 28) Type.Hero.copy(fontSize = 40.sp, lineHeight = 43.sp) else Type.Hero.copy(fontSize = 54.sp, lineHeight = 56.sp)).copy(letterSpacing = (-0.035).em),
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
+            detail?.let { BasicText(it, Modifier.padding(top = 4.dp), style = Type.Title.copy(color = Color(0xCCFFFFFF), fontSize = 21.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             BasicText(now.artist, Modifier.padding(top = 6.dp), style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             now.album?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Type.Callout.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -367,7 +372,7 @@ private fun Compact(now: NowPlaying, art: Bitmap?, seed: Int, colours: NowColour
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Cover(art, 110.dp)
-        BasicText(now.title, Modifier.padding(top = 8.dp), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(titleParts(now.title).first, Modifier.padding(top = 8.dp), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicText(now.artist, style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Bars(seed, now.playing, colours, Modifier.padding(top = 6.dp).fillMaxWidth().height(24.dp), count = 30, pulse = pulse)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -414,7 +419,7 @@ private fun BoxScope.LyricsNote(now: NowPlaying, art: Bitmap?, title: String, bo
     ) {
         Column(Modifier.width(176.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Cover(art, 176.dp)
-            BasicText(now.title, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(titleParts(now.title).first, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             BasicText(now.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f).height(292.dp), verticalArrangement = Arrangement.Center) {
@@ -450,7 +455,7 @@ private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyri
     ) {
         Column(Modifier.width(176.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Cover(art, 176.dp)
-            BasicText(now.title, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(titleParts(now.title).first, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             BasicText(now.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Lyrics(now, lyrics, colours, lead, Modifier.weight(1f).height(292.dp))

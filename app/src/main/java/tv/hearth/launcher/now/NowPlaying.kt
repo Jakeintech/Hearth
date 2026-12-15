@@ -42,6 +42,26 @@ fun arrowSkip(now: NowPlaying, forward: Boolean, doubleTap: Boolean, clockMillis
     }
 }
 
+/**
+ * A song's title split into the name and what hangs on it: "My Body Isn't Ready - Orchestral Version from Sound City"
+ * is the name "My Body Isn't Ready" and the detail "Orchestral Version from Sound City"; "Without You (feat. Usher)"
+ * is "Without You" and "feat. Usher". The name can then be set big and the detail small, instead of one long line
+ * that is cut off. A title with nothing hanging on it has no detail.
+ */
+fun titleParts(title: String): Pair<String, String?> {
+    val marks = listOf(" - ", " \u2013 ", " \u2014 ", " (", " [", " from ", " feat.", " ft.")
+    val cut = marks.mapNotNull { m -> title.indexOf(m).takeIf { it > 0 }?.let { it to m } }.minByOrNull { it.first }
+        ?: return title to null
+    val (at, mark) = cut
+    val name = title.substring(0, at).trim()
+    // "feat. X" and "from X" keep their word; the dashes and brackets that only joined the detail are dropped.
+    val keeps = mark == " from " || mark == " feat." || mark == " ft."
+    var detail = title.substring(at + if (keeps) 1 else mark.length).trim()
+    if (mark == " (" || mark == " [") detail = detail.trimEnd(')', ']').trim()
+    if (name.isEmpty() || detail.isEmpty()) return title to null
+    return name to detail
+}
+
 /** One song in the app's queue. */
 data class QueueEntry(val id: Long, val title: String, val artist: String)
 
