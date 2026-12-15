@@ -11,20 +11,27 @@ in vec2 aEnd;            // how far it is from the two ends of its block
 uniform mat4 uView;
 uniform mat4 uPlace;
 uniform vec3 uEye;
+uniform vec3 uBall;
 uniform float uZone;
+uniform float uKeys;     // 1 for tiles, which go down when they are struck
 uniform vec4 uOwn;       // the light of something that is not track, or a last number below nought
 uniform highp sampler2D uZones;
 out mediump vec3 vD;        // the line of sight, in the frame of the track
 out mediump vec2 vQ;
 out mediump vec3 vN;
 out mediump vec4 vOwn;      // its own light, and whether it has been lit
-out mediump vec2 vEnd;
+out highp vec2 vEnd;
+out mediump vec3 vBall;     // from the marble to here
+out mediump vec3 vWorld;    // the way it faces, in the room
 out mediump vec3 vBefore;   // the light of the blocks before it and after it in the run
 out mediump vec3 vAfter;
 out mediump vec3 vGot;      // the light of others on it
 
 void main() {
     vec4 p = uPlace * vec4(aPos, 1.0);
+    vOwn = uOwn.a < 0.0 ? texture(uZones, vec2((uZone + aZone) / 512.0, 0.5)) : uOwn;
+    if (uOwn.a < 0.0) p.z -= uKeys * 0.030 * max(vOwn.a - 1.0, 0.0);
+    vOwn.a = min(vOwn.a, 1.0);
     vec3 t = mat3(uPlace) * aTan;
     vec3 l = mat3(uPlace) * aLeft;
     vec3 u = cross(t, l);
@@ -32,17 +39,18 @@ void main() {
     vD = vec3(dot(w, t), dot(w, l), dot(w, u));
     vQ = aQ * 10.0;
     vN = aN;
-    vOwn = uOwn.a < 0.0 ? texture(uZones, vec2((uZone + aZone) / 512.0, 0.5)) : uOwn;
     vEnd = aEnd;
     vBefore = vec3(0.0);
     vAfter = vec3(0.0);
     if (uOwn.a < 0.0 && aEnd.x < 5.0) {
         vec4 b = texture(uZones, vec2((uZone + aZone - 1.0) / 512.0, 0.5));
         vec4 a = texture(uZones, vec2((uZone + aZone + 1.0) / 512.0, 0.5));
-        vBefore = b.rgb * b.a;
-        vAfter = a.rgb * a.a;
+        vBefore = b.rgb * min(b.a, 1.0);
+        vAfter = a.rgb * min(a.a, 1.0);
     }
     vec3 n = t * aN.x + l * aN.y + u * aN.z;
+    vWorld = n;
+    vBall = clamp(p.xyz - uBall, -1.0, 1.0);
     vec3 got = vec3(0.0);
     for (int i = 0; i < LAMPS; i++) {
         vec3 to = uLamp[i] - p.xyz;

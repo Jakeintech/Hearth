@@ -1,13 +1,15 @@
-// A block: frosted plastic over a lamp, in a black frame, cell by cell. Until the marble has struck it the lamp is turned down to a tenth. Nothing
+// A block: frosted plastic over a lamp, with a dark trim along its edges. Until the marble has struck it the lamp is turned down to a tenth. Nothing
 // is seen through it.
 //
-// The place in the section is in decimetres, the rest in metres; all of it is half precision.
+// The place in the section is in decimetres, the rest in metres; but for the grain all of it is half precision.
 precision mediump float;
 in vec3 vD;
 in vec2 vQ;
 in vec3 vN;
 in vec4 vOwn;
-in vec2 vEnd;
+in highp vec2 vEnd;
+in vec3 vBall;
+in vec3 vWorld;
 in vec3 vBefore;
 in vec3 vAfter;
 in vec3 vGot;
@@ -22,6 +24,12 @@ float line(float d, float w) {
     return 1.0 - smoothstep(w - f, w + f, d);
 }
 
+float speck(highp vec2 p) {
+    highp vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
 void main() {
     vec3 d = normalize(vD);
     vec3 n = normalize(vN);
@@ -29,39 +37,53 @@ void main() {
     float f = g * g;
     f = 0.04 + 0.96 * f * f * g;
 
-    // The frame: along the edges of the section, round the ends, and between one cell and the next.
+    // The trim runs along the edges only; one block goes over into the next without a line.
     vec2 q = vec2(abs(vQ.x), vQ.y);
     vec2 a = abs(q - vec2(OUT, TOP));
     vec2 b = abs(q - vec2(IN, TOP));
     vec2 c = abs(q - vec2(OUT, UNDER));
     float edge = min(a.x + a.y, min(b.x + b.y, c.x + c.y)) * 0.1;
     float outside = step(1.0, q.x);
-    float frame = line(edge, 0.0065);
-    vec2 cell = vec2(0.5);
-    if (vEnd.x < 5.0) {
-        float size = vEnd.x + vEnd.y;
-        float many = max(floor(size / CELL + 0.5), 1.0);
-        float at = vEnd.x / size * many;
-        float near = abs(fract(at + 0.5) - 0.5) * size / many;
-        frame = max(frame, max(line(min(vEnd.x, vEnd.y), 0.0065), line(near, 0.0030) * outside));
-        cell.x = fract(at);
-    }
-    cell.y = clamp((vQ.y - UNDER) / (TOP - UNDER), 0.0, 1.0);
+    float track = step(vEnd.x, 5.0);
+    float bed = track * step(q.x, 0.86) * step(0.2, n.z) * step(abs(n.x), 0.5);
+    float trim = line(edge, 0.0050);
 
-    // The plastic: one even colour, with the lamp to be guessed at in the middle of each cell, and a little less towards the foot.
+    // The lamps, one behind each hand's breadth of the side.
+    vec2 cell = vec2(0.5, clamp((vQ.y - UNDER) / (TOP - UNDER), 0.0, 1.0));
+    float size = vEnd.x + vEnd.y;
+    float many = max(floor(size / CELL + 0.5), 1.0);
+    cell.x = mix(0.5, fract(vEnd.x / size * many), track);
     vec2 o = (cell - vec2(0.5, 0.45)) * vec2(1.0, outside);
     float lamp = exp(-dot(o, o) * 9.0);
+
     float shape = 0.80 + 0.20 * n.z - 0.10 * abs(n.x);
     // The sides of letters are kept dark, so that their faces read.
     shape *= 1.0 - 0.68 * step(2.0, q.x);
-    float fill = (0.50 + 0.42 * lamp * outside + 0.12 * cell.y) * shape;
+    // Shade: in the bed of the slide towards its foot and its walls, low on the sides, and under the marble.
+    shape *= mix(1.0, 0.70 + 0.30 * smoothstep(0.0, 0.62, q.x) - 0.22 * smoothstep(0.60, 0.84, q.x), bed);
+    shape *= 1.0 - 0.28 * outside * (1.0 - cell.y) * track;
+    float under = length(vBall + vec3(0.0, 0.0, 0.045));
+    shape *= 1.0 - 0.60 * smoothstep(0.075, 0.015, under) - 0.14 * smoothstep(0.20, 0.05, under);
+    // Texture: fine ribs that run with the slide, and the grain of sanded plastic; both fade where they would be finer than the picture.
+    highp vec2 at = vec2(vEnd.x * 420.0, (vQ.x + vQ.y) * 42.0);
+    float fine = clamp(1.6 - 1.1 * max(fwidth(at.x), fwidth(at.y)), 0.0, 1.0) * track;
+    float rib = sin(vQ.x * 52.0);
+    float ribs = bed * clamp(1.4 - fwidth(vQ.x) * 40.0, 0.0, 1.0);
+    float rough = 1.0 + 0.10 * (speck(floor(at)) - 0.5) * fine + 0.075 * rib * ribs;
+
+    float fill = (0.52 + 0.42 * lamp * outside + 0.12 * cell.y) * shape * rough;
     float full = max(vOwn.r, max(vOwn.g, vOwn.b));
     vec3 own = vOwn.rgb * fill + full * 0.07 * lamp * lamp * outside * vOwn.a;
-    vec3 plastic = own + vec3(0.010) * (0.5 + 0.5 * n.z) + vGot * (0.16 + 0.10 * n.z) * (1.0 - 0.7 * vOwn.a) + f * 0.035;
+    vec3 plastic = own + vec3(0.010) * (0.5 + 0.5 * n.z) * rough + vGot * (0.16 + 0.10 * n.z) * (1.0 - 0.7 * vOwn.a) * rough;
     // A lit neighbour shines in through the end they share, and along the plastic, dying away.
     vec3 spill = vEnd.x < 5.0 ? vBefore * (0.50 * exp(-vEnd.x * 13.0) + 0.10 * exp(-vEnd.x * 4.0)) + vAfter * (0.50 * exp(-vEnd.y * 13.0) + 0.10 * exp(-vEnd.y * 4.0)) : vec3(0.0);
-    plastic += spill * shape * (1.0 - 0.8 * vOwn.a);
-    // The frame is black and polished: it shows only what shines on it.
+    plastic += spill * shape * rough * (1.0 - 0.8 * vOwn.a);
+    // The polish: a soft window of light from high up, broken by the ribs, and the room at a glancing angle.
+    vec3 m = reflect(d, normalize(n + vec3(0.0, 0.10 * rib * ribs, 0.0)));
+    float gloss = smoothstep(0.80, 0.98, m.z * 0.92 + m.y * 0.36) * (0.5 + 0.5 * vWorld.z);
+    plastic += (vec3(0.055) + 0.10 * vOwn.rgb) * gloss * (1.0 - step(2.0, q.x)) + f * (0.03 + 0.10 * vOwn.rgb);
+    // A bright bevel just inside the trim, and the trim itself, which is black and shows only what shines on it.
+    plastic += (0.012 + 0.16 * vOwn.rgb) * line(abs(edge - 0.0085), 0.0018) * step(q.x, 2.0);
     vec3 black = vec3(0.0035) + vGot * 0.035 + vOwn.rgb * 0.030 + f * 0.06 + spill * 0.10;
-    color = vec4(shown(mix(plastic, black, frame)), 1.0);
+    color = vec4(shown(mix(plastic, black, trim)), 1.0);
 }

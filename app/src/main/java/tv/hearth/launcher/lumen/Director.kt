@@ -184,15 +184,20 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
             for (s in sung) {
                 val first = on(s.starts[0])
                 if (first < beat - 8 || first > beat + reach) continue
-                // The words after the first are only guessed at, so they are sung on the nearest beat; those that fall together are one phrase, if a short one.
-                val least = Math.ceil(420 / (period * Run.SLOW)).coerceIn(1.0, 4.0)
-                val hits = ArrayList<Double>()
-                val words = ArrayList<String>()
-                for ((w, t) in s.words.zip(s.starts)) {
-                    val at = if (hits.isEmpty()) 0.0 else Math.rint(on(t)) - first
-                    if (hits.isNotEmpty() && (at < hits.last() + least - 0.3 || words.last().length < 3)) { if (words.last().length + w.length < 11) words[words.lastIndex] += " $w" } else { hits.add(at); words.add(w) }
+                // A word is played like the keys of a piano, letter by letter on the half beats. There is not time for all of them: the marble takes up the
+                // next that begins once it has done with the last, a short one only if nothing longer is near. The words after the first are only guessed
+                // at, so they are taken to be sung on the nearest beat.
+                val step = if (period * Run.SLOW >= 230) 0.5 else if (period * Run.SLOW >= 115) 1.0 else 2.0
+                val keys = ArrayList<Double>()
+                val letters = ArrayList<String>()
+                for ((i, w) in s.words.withIndex()) {
+                    val at = if (i == 0) 0.0 else Math.rint(on(s.starts[i])) - first
+                    if (keys.isNotEmpty() && at < keys.last() + step - 0.01 || keys.size + w.length > 12 && keys.size > 2) continue
+                    if (w.length < 3 && i < s.words.lastIndex && keys.isNotEmpty()) continue
+                    val m = min(w.length, 7)
+                    for (j in 0 until m) { keys.add(at + j * step); letters.add((if (j > 0) "+" else "") + w.substring(w.length * j / m, w.length * (j + 1) / m)) }
                 }
-                add(Cue(first, Cue.Kind.Tiles, hits, words, note), hits.last() + 3)
+                add(Cue(first, Cue.Kind.Tiles, keys, letters, note), keys.last() + 3)
             }
         }
         // Between those, something every [stride] beats or so, kept to the same beats of the song however often this is asked.
@@ -201,7 +206,7 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
         while (phase + k * stride <= beat + reach) {
             val at = phase + k * stride + 4
             val n = k.toLong()
-            val kind = when (n.mod(9L).toInt()) { 0, 5 -> Cue.Kind.Zigzag; 8 -> Cue.Kind.Weave; 2 -> Cue.Kind.Tiles; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 4 -> Cue.Kind.Bowl; 6 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
+            val kind = when (n.mod(11L).toInt()) { 0, 6 -> Cue.Kind.Zigzag; 9 -> Cue.Kind.Weave; 2, 5, 8 -> Cue.Kind.Tiles; 10 -> Cue.Kind.Dip; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 4 -> Cue.Kind.Bowl; 7 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
             val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
             val long = if (hits.isNotEmpty()) hits.last() + 3 else 7.0
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
@@ -229,7 +234,8 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
 
         /** When the tiles of a row are struck, in beats from the first. */
         val RHYTHMS = listOf(
-            listOf(0.0, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0), listOf(0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0),
+            listOf(0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 5.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0), listOf(0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0),
+            listOf(0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0),
         )
     }
 }

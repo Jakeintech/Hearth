@@ -118,7 +118,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private var headed = false
     private val headTo = Follow(0.32f)
     private val side = Follow(0.9f)
-    private val far = Follow(0.8f)
+    private val far = Follow(1.2f)
     private val height = Follow(0.30f)
     private val aside = Follow(0.7f)
     private val alongX = Follow(0.11f)
@@ -297,7 +297,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val words = at.piece.tiles.any { it.word != null } || next.piece.tiles.any { it.word != null }
         val zigzag = at.piece.tiles.any { it.face != null } || next.piece.tiles.any { it.face != null }
         // Back for what is tall, and back a little with speed, which then shows as the track streaming by.
-        val stand = if (among("loop")) 2.0f else if (among("leap")) 1.65f else if (words) 1.45f else if (zigzag) 1.9f else if (among("tiles")) 1.6f else if (at.piece.name in GRAND || next.piece.name in GRAND) 1.35f else 1f
+        val stand = if (among("loop")) 2.0f else if (among("leap")) 1.65f else if (words) 1.40f else if (zigzag) 1.9f else if (among("tiles")) 1.6f else if (at.piece.name in GRAND || next.piece.name in GRAND) 1.35f else 1f
         val k = far.to(stand * (if (part == Part.Chorus) 1.08f else if (part == Part.Quiet) 0.94f else 1f) + 0.12f * (s.speed - 1.7f), dt)
         val z = height.to(if (at.piece.name == "loop") (at.at.z + 0.16f) else s.at.z, dt)
         val profile = aside.to(if (words) 1.2f else if (zigzag) 0.15f else if (among("tiles", "loop")) 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
@@ -365,13 +365,13 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private var shotPiece = -1
     private var shots = 0
     private val riding get() = shot == Shot.Drone
-    private val away = Follow(0.32f)
+    private val away = Follow(0.50f)
     private val floats = List(9) { Follow(if (it < 3) 0.20f else if (it < 6) 0.15f else 0.28f) }
-    private val lens = Follow(0.35f)
+    private val lens = Follow(1.1f)
 
     /**
      * Chooses how to look at each piece as it begins, and flies there: an eye on springs, so that it swoops from one place to the next and is never jerked
-     * about. Words are always seen from the side, to be read. A shot is held for at least a bar.
+     * about. Words are always seen from the side, to be read. A shot is held for at least two bars.
      */
     private fun ride(scene: Scene, s: Sample, trail: Sample, front: Sample, pieces: List<Placed>, dt: Float) {
         val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone } ?: return
@@ -379,7 +379,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         if (s.piece != shotPiece) {
             shotPiece = s.piece
             if (words || at.piece.funnel != null) { shot = Shot.Side; shotSince = hand.beat }
-            else if (hand.beat - shotSince >= 4) {
+            else if (hand.beat - shotSince >= 8) {
                 shots++
                 val hoop = at.piece.parts.any { it.kind == Part3.Kind.Hoop }
                 val zigzag = at.piece.tiles.any { it.face != null }
@@ -415,16 +415,16 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         scene.eye = mix(scene.eye, V(a[0], a[1], a[2]), k)
         scene.look = mix(scene.look, V(a[3], a[4], a[5]), k)
         scene.up = mix(up, V(a[6], a[7], a[8]), k).unit()
-        val wide = when (shot) { Shot.Drone -> 0.50f + 0.03f * (s.speed - 1.7f); Shot.Above -> 0.42f; Shot.Side -> scene.wide; else -> 0.38f }
+        val wide = when (shot) { Shot.Drone -> 0.44f; Shot.Above -> 0.42f; Shot.Side -> scene.wide; else -> 0.38f }
         scene.wide = lens.to(wide, dt)
     }
 
-    private val lean = Follow(0.11f)
-    private val pan = Follow(0.55f)
+    private val lean = Follow(0.20f)
+    private val pan = Follow(0.7f)
 
     /**
-     * Lets the eye move to the music, on top of where the shot has it: a punch in on the kick, a lean to one side and the other from beat to beat, a slow
-     * pan that turns round every two bars, and a dive as the big moment comes. Hardly at all in a quiet part, or where there are words to read.
+     * Lets the eye move to the music, on top of where the shot has it: the least push on the kick, a lean to one side and the other from beat to beat, a slow
+     * pan that turns round every two bars, and a drawing near as the big moment comes. Hardly at all in a quiet part, or where there are words to read.
      */
     private fun dance(scene: Scene, s: Sample, pieces: List<Placed>, energy: Float, part: Part, dt: Float) {
         val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone }
@@ -437,8 +437,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val turn = pan.to(sin(hand.beat.toFloat() * PI.toFloat() / 4), dt)
         val view = scene.look - scene.eye
         val right = view.cross(scene.up).unit()
-        scene.eye += right * (much * (0.035f * side + 0.10f * turn)) + view * (much * 0.045f * kick * (0.6f + 0.6f * energy))
-        scene.up = (scene.up + right * (much * 0.050f * side)).unit()
+        scene.eye += right * (much * (0.016f * side + 0.09f * turn)) + view * (much * 0.010f * kick * (0.6f + 0.6f * energy))
+        scene.up = (scene.up + right * (much * 0.020f * side)).unit()
         val now = position()
         val next = if (now >= 0) director.moments.firstOrNull { it.at > now } else null
         val past = if (now >= 0) director.moments.lastOrNull { it.at <= now } else null
@@ -446,7 +446,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         // Closing in over the last bar before the big moment, and flung wide open on it.
         val close = next?.let { (1 - (it.at - now) / ms / 4).coerceIn(0f, 1f) } ?: 0f
         val open = past?.let { exp(-(now - it.at) / ms / 1.2f) } ?: 0f
-        scene.wide *= (1 - 0.055f * much * kick) * (1 - 0.22f * close * close) * (1 + 0.35f * open)
+        // It is the eye that travels; the lens itself hardly changes.
+        scene.eye += view * (0.16f * close * close * (3 - 2 * close) - 0.10f * open)
+        scene.wide *= 1 + 0.05f * open
     }
 
     private val sweep = FloatArray(Scene.BEAMS)
@@ -579,7 +581,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 z[k * 4] = c[0] * level + white
                 z[k * 4 + 1] = c[1] * level + white
                 z[k * 4 + 2] = c[2] * level + white
-                z[k * 4 + 3] = 1f
+                // More than 1 is how far down a key is.
+                z[k * 4 + 3] = 1f + (if (age < 0.05f) age / 0.05f else exp(-(age - 0.05f) / 0.13f))
                 if (found < bright.size) {
                     val at = p.place(p.piece.centres[i])
                     val d = at - s.at

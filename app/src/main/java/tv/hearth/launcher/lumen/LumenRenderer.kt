@@ -311,6 +311,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform1i(place(body, "uZones"), 0)
         glUniformMatrix4fv(place(body, "uView"), 1, false, view, 0)
         glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
+        glUniform3f(place(body, "uBall"), scene.ball.x - scene.eye.x, scene.ball.y - scene.eye.y, scene.ball.z - scene.eye.z)
         light(body)
         glEnable(GL_CULL_FACE)
         glUniform4f(place(body, "uOwn"), 0f, 0f, 0f, -1f)
@@ -329,6 +330,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
             model[12] = o.x; model[13] = o.y; model[14] = o.z
             glUniformMatrix4fv(place(body, "uPlace"), 1, false, model, 0)
             glUniform1f(place(body, "uZone"), (q.zone % Scene.RING).toFloat())
+            glUniform1f(place(body, "uKeys"), if (q.piece.name == "tiles") 1f else 0f)
             glBindVertexArray(m.array)
             glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
         }
@@ -429,7 +431,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
             val far = V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length
             if (far > 4f || lit && (p.light[3] < 0.5f || far > 2.5f)) continue
             // Riding along, nothing is to slap the lens.
-            if (far < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Wheel) 0.60f else 0.32f)) continue
+            if (far < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Flipper) 0.32f else 0.75f)) continue
             val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
             p.place.copyInto(model)
             model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z

@@ -398,8 +398,8 @@ internal class Run(private val seed: Int) {
         val hits = arrayListOf(0.0)
         val words = ArrayList<String?>().apply { add(cue.words.getOrNull(0)) }
         for (i in 1 until cue.hits.size) {
-            while ((cue.hits[i] - hits.last()) * b > 0.80f && hits.size < 10) { hits.add(hits.last() + if (cue.hits[i] - hits.last() > 1.5) 1.0 else (cue.hits[i] - hits.last()) / 2); words.add(null) }
-            if ((cue.hits[i] - hits.last()) * b < 0.125f || hits.size >= 10) continue
+            while ((cue.hits[i] - hits.last()) * b > 0.80f && hits.size < 14) { hits.add(hits.last() + if (cue.hits[i] - hits.last() > 1.5) 1.0 else (cue.hits[i] - hits.last()) / 2); words.add(null) }
+            if ((cue.hits[i] - hits.last()) * b < 0.115f || hits.size >= 14) continue
             hits.add(cue.hits[i]); words.add(cue.words.getOrNull(i))
         }
         while (hits.size >= 2) {

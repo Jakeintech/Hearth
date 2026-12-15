@@ -132,7 +132,12 @@ internal class Span(way: Way, mirror: Boolean, borders: List<Float>? = null, loo
  * A bar the marble strikes in passing, like one of a marimba: the middle of its top, and how fast it sends the marble up again. [low] is
  * how deep its note is, 0 (high) to 1: as on the instrument, the deeper the note the longer and broader the bar, and the deep ones lie to the left.
  */
-internal class Tile(val at: V, val up: Float, val low: Float, /** What is sung on it: the tile is then the word itself, in letters that stand. */ val word: String? = null, /** How wide that may be. */ val wide: Float = 0.3f, /** For an angled block: which way its face looks, and the way it sends the marble on. */ val face: V? = null, val on: V = V(1f, 0f, 0f))
+internal class Tile(
+    val at: V, val up: Float, val low: Float, /** What is sung on it: the tile is then the word itself, in letters that stand. */ val word: String? = null, /** How wide that may be. */ val wide: Float = 0.3f, /** For an angled block: which way its face looks, and the way it sends the marble on. */ val face: V? = null, val on: V = V(1f, 0f, 0f),
+) {
+    /** The other parts of the same word, this one among them: they are set as one word, each part as near as it can be to where it is struck. */
+    var mates: List<Tile> = emptyList()
+}
 
 /**
  * A kind of piece. Mirrored pieces turn the other way. Between two spans there may be [tiles]; [air] is the line the marble
@@ -323,11 +328,14 @@ internal object Kit {
             z += rise * t - 0.5f * GRAVITY * t * t
             val down = GRAVITY * t - rise
             if (i == hops.lastIndex) {
+                // Letters that go on from the ones before, marked so, make one word with them.
+                var word = ArrayList<Tile>()
+                for ((k, t) in tiles.withIndex()) { if (words.getOrNull(k)?.startsWith("+") != true) word = ArrayList(); word.add(t); t.mates = word }
                 val more = rest(sqrt(v * v + down * down), down / v, left, beat)
                 return Piece("tiles", false, listOf(straight(length, 0f), aside(catch(x, z + MARBLE - 0.006f, down / v, more), y)), 0f, tiles, air)
             }
             val next = hops[i + 1]
-            rise = min(0.5f * GRAVITY * next - (0.022f + 0.16f * next) / next, 0.80f * down).coerceAtLeast(0.05f)
+            rise = min(0.5f * GRAVITY * next - (0.012f + 0.10f * next) / next, 0.84f * down).coerceAtLeast(0.05f)
             // Where the note is not known ahead the bars step down in size, as they lie on a marimba.
             val low = notes.getOrNull(i)?.let { ((76 - it) / 28f).coerceIn(0f, 1f) } ?: (0.75f - 0.5f * i / hops.size)
             var face: V? = null
@@ -338,7 +346,7 @@ internal object Kit {
                 face = (on * v + V(0f, 0f, rise) - dir * v + V(0f, 0f, down)).unit()
                 dir = on
             }
-            tiles.add(Tile(V(x, y, z), rise, low, words.getOrNull(i), 0.92f * v * min(2 * t, next), face, dir))
+            tiles.add(Tile(V(x, y, z), rise, low, words.getOrNull(i)?.removePrefix("+"), 0.92f * v * min(2 * t, next), face, dir))
         }
         return null
     }
@@ -811,9 +819,21 @@ internal class Body(piece: Piece) {
     /** The word a tile is for, in letters that stand along the way, the marble coming down on their heads. False if it has no letters to show. */
     private fun word(tile: Tile, text: String, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>): Boolean {
         val type = Letters.of(text) ?: return false
-        val tall = min(0.25f, tile.wide / type.width)
-        val half = 0.17f * tall + 0.014f
-        val left = tile.at.x - type.width * tall / 2
+        // The whole word at one size, as large as brings each part of it under its own strike.
+        val parts = tile.mates.ifEmpty { listOf(tile) }
+        val sizes = parts.map { Letters.of(it.word ?: "")?.width ?: 0.5f }
+        var from = 0f
+        val middles = sizes.map { w -> (from + w / 2).also { from += w + SPACE } }
+        var tall = tile.wide / type.width
+        if (parts.size > 1) {
+            val mx = parts.map { it.at.x }.average().toFloat()
+            val mc = middles.average().toFloat()
+            tall = parts.indices.sumOf { ((parts[it].at.x - mx) * (middles[it] - mc)).toDouble() }.toFloat() / middles.sumOf { ((it - mc) * (it - mc)).toDouble() }.toFloat()
+        }
+        tall = min(0.34f, tall)
+        val middle = parts.map { it.at.x }.average().toFloat() + (middles[parts.indexOf(tile).coerceAtLeast(0)] - middles.average().toFloat()) * tall
+        val half = 0.15f * tall + 0.014f
+        val left = middle - type.width * tall / 2
         fun corner(x: Float, up: Float, y: Float, n: V, a: Float, b: Float) {
             for (q in floatArrayOf(left + x * tall, y, tile.at.z - (1 - up) * tall, 1f, 0f, 0f, 0f, 1f, 0f, a, b, n.x, n.y, n.z, zone, 9f, 9f)) v.add(q)
         }
@@ -909,6 +929,9 @@ internal class Body(piece: Piece) {
 
     companion object {
         const val FLOATS = 17
+
+        /** The room between two letters, for capitals 1 high. */
+        private const val SPACE = 0.10f
         /** Half the gap between two blocks. */
         private const val GAP = 0.0022f
         private const val ROOF = 0.28f
