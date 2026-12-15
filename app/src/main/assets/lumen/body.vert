@@ -7,15 +7,20 @@ in vec3 aLeft;
 in vec2 aQ;
 in vec3 aN;
 in float aZone;
+in vec2 aEnd;            // how far it is from the two ends of its block
 uniform mat4 uView;
 uniform mat4 uPlace;
 uniform vec3 uEye;
 uniform float uZone;
+uniform vec4 uOwn;       // the light of something that is not track, or a last number below nought
 uniform highp sampler2D uZones;
 out mediump vec3 vD;        // the line of sight, in the frame of the track
 out mediump vec2 vQ;
 out mediump vec3 vN;
 out mediump vec4 vOwn;      // its own light, and whether it has been lit
+out mediump vec2 vEnd;
+out mediump vec3 vBefore;   // the light of the blocks before it and after it in the run
+out mediump vec3 vAfter;
 out mediump vec3 vGot;      // the light of others on it
 
 void main() {
@@ -27,7 +32,16 @@ void main() {
     vD = vec3(dot(w, t), dot(w, l), dot(w, u));
     vQ = aQ * 10.0;
     vN = aN;
-    vOwn = texture(uZones, vec2((uZone + aZone) / 512.0, 0.5));
+    vOwn = uOwn.a < 0.0 ? texture(uZones, vec2((uZone + aZone) / 512.0, 0.5)) : uOwn;
+    vEnd = aEnd;
+    vBefore = vec3(0.0);
+    vAfter = vec3(0.0);
+    if (uOwn.a < 0.0 && aEnd.x < 5.0) {
+        vec4 b = texture(uZones, vec2((uZone + aZone - 1.0) / 512.0, 0.5));
+        vec4 a = texture(uZones, vec2((uZone + aZone + 1.0) / 512.0, 0.5));
+        vBefore = b.rgb * b.a;
+        vAfter = a.rgb * a.a;
+    }
     vec3 n = t * aN.x + l * aN.y + u * aN.z;
     vec3 got = vec3(0.0);
     for (int i = 0; i < LAMPS; i++) {

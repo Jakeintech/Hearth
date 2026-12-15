@@ -21,6 +21,9 @@ internal class Scene {
     val beamLight = FloatArray(BEAMS * 3)
     val ring = FloatArray(3)
 
+    /** The first four colours of the song, for the towers. */
+    val palette = FloatArray(12)
+
     /** Sparks: place, light and size of each. */
     val sparks = FloatArray(SPARKS * 7)
     var sparkCount = 0
@@ -42,8 +45,8 @@ internal class Scene {
     /** The song's cover, to go round the marble. */
     @Volatile var cover: android.graphics.Bitmap? = null
 
-    /** Pinball parts: which, where, as a matrix in the world by columns, and the zone whose light it has. */
-    class Standing(val kind: Part3.Kind, val place: FloatArray, val zone: Int)
+    /** Pinball parts: which, where, as a matrix in the world by columns, and its light, with whether it has been struck. */
+    class Standing(val kind: Part3.Kind, val place: FloatArray, val light: FloatArray)
     var parts: List<Standing> = emptyList()
 
     /** The strongest lit blocks: where they are in the world, and their linear light. */
@@ -53,7 +56,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 110; const val LAMPS = 8 }
+    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 8 }
 }
 
 /**
@@ -91,7 +94,14 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
 
     private fun floats(n: Int): FloatBuffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
+    /** Set when a chip will not take the shaders. This is the home screen: it goes without the picture rather than come down with it. */
+    private var broken = false
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        broken = runCatching { create() }.onFailure { android.util.Log.e("HearthLumen", "cannot draw", it) }.isFailure
+    }
+
+    private fun create() {
         meshes.clear()
         shapes.clear()
         places.clear()
@@ -152,12 +162,13 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         w = width
         h = height
-        behind = target(width / 4, height / 4)
+        behind = target(width * 2 / 5, height * 2 / 5)
         glareA = target(width / 6, height / 6)
         glareB = target(width / 6, height / 6)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (broken) { glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
         val now = System.nanoTime()
         val dt = if (last == 0L) 1f / 60 else ((now - last) / 1e9f).coerceIn(0f, 0.1f)
         last = now
@@ -192,6 +203,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBindFramebuffer(GL_FRAMEBUFFER, behind.frame)
         glViewport(0, 0, behind.w, behind.h)
         glClear(GL_COLOR_BUFFER_BIT)
+        if (skip(1)) glClear(GL_COLOR_BUFFER_BIT) else {
         glUseProgram(room)
         glUniformMatrix4fv(place(room, "uBack"), 1, false, back, 0)
         val grid = 0.34f * 64
@@ -205,17 +217,18 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBindVertexArray(corners)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, glareA.frame)
         glViewport(0, 0, glareA.w, glareA.h)
         glClear(GL_COLOR_BUFFER_BIT)
-        acrylic(all, reach = 6f, LIT_ONES)
+        if (!skip(2)) acrylic(all, reach = 6f, LIT_ONES)
         parts(true)
         glDisable(GL_BLEND)
         glUseProgram(blur)
         glBindVertexArray(corners)
         glUniform1i(place(blur, "uFrom"), 0)
-        // Only what is bright, twice over: close round it, then wide.
-        for ((i, wide) in floatArrayOf(1.2f, 2.6f).withIndex()) {
+        // Only what is bright, and close round it: a halo, not a fog.
+        for ((i, wide) in floatArrayOf(0.9f).withIndex()) {
             glBindFramebuffer(GL_FRAMEBUFFER, glareB.frame)
             glBindTexture(GL_TEXTURE_2D, glareA.texture)
             glUniform1f(place(blur, "uKeep"), if (i == 0) 1f else 0f)
@@ -239,23 +252,21 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
 
         glEnable(GL_DEPTH_TEST)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
-        // Blocks away from the marble are drawn solid, nearest first, so that nothing hidden is worked out; those it runs in let it
-        // show through their walls.
-        acrylic(all, reach = 9f, SOLID)
-        parts(false)
+        // Nearest first, so that nothing hidden is worked out.
+        if (!skip(3)) acrylic(all, reach = 9f, SOLID)
+        if (!skip(4)) parts(false)
         marble(all)
+        glDisable(GL_BLEND)
+        rods(all)
         glDepthMask(false)
         glEnable(GL_BLEND)
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        rods(all)
-        acrylic(all, reach = 9f, GLASSY)
         sparks(all)
 
         glDisable(GL_DEPTH_TEST)
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
-        glUniform1f(place(bloom, "uMuch"), 0.50f * (1 - s.dim))
+        glUniform1f(place(bloom, "uMuch"), 0.30f * (1 - s.dim))
         glUniform1f(place(bloom, "uDim"), s.dim)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -263,6 +274,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glDepthMask(true)
     }
+
+    private fun skip(n: Int) = android.util.Log.isLoggable("LumenSkip$n", android.util.Log.DEBUG)
 
     private val model = FloatArray(16)
 
@@ -293,14 +306,13 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
         light(body)
         glEnable(GL_CULL_FACE)
-        if (which == SOLID) glDisable(GL_BLEND) else { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) }
-        glUniform1f(place(body, "uSolid"), if (which == GLASSY) 0.70f else 1f)
+        glUniform4f(place(body, "uOwn"), 0f, 0f, 0f, -1f)
+        glDisable(GL_BLEND)
         val eye = scene.eye
         for (p in if (which == SOLID) order.asReversed() else order) {
             if (p.second > reach) continue
             val q = p.first
-            val by = scene.ballZone > q.zone - 0.8f && scene.ballZone < q.zone + q.piece.zones + 0.8f
-            if (which == SOLID && by || which == GLASSY && !by || which == LIT_ONES && (q.zone > scene.ballZone + 1 || q.zone + q.piece.zones < scene.ballZone - 60)) continue
+            if (which == LIT_ONES && (q.zone > scene.ballZone + 1 || q.zone + q.piece.zones < scene.ballZone - 60)) continue
             val m = meshes[q.piece] ?: if (made < 2) { made++; mesh(q.piece) } else continue
             val o = q.at - eye
             val c = kotlin.math.cos(q.heading)
@@ -361,17 +373,16 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private fun parts(lit: Boolean) {
         glUseProgram(body)
         glDisable(GL_BLEND)
-        glUniform1f(place(body, "uSolid"), 1f)
         val eye = scene.eye
         for (p in scene.parts) {
-            if (lit && scene.zones[p.zone % Scene.RING * 4 + 3] < 0.5f) continue
+            if (lit && p.light[3] < 0.5f) continue
             // Riding along, nothing is to slap the lens.
-            if (V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length < (if (p.kind == Part3.Kind.Hoop) 0.12f else 0.32f)) continue
+            if (V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Wheel) 0.60f else 0.32f)) continue
             val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
             p.place.copyInto(model)
             model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z
             glUniformMatrix4fv(place(body, "uPlace"), 1, false, model, 0)
-            glUniform1f(place(body, "uZone"), (p.zone % Scene.RING).toFloat())
+            glUniform4f(place(body, "uOwn"), p.light[0], p.light[1], p.light[2], p.light[3])
             glBindVertexArray(m.array)
             glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
         }
@@ -430,6 +441,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBindBuffer(GL_ARRAY_BUFFER, rodBuffer)
         glBufferSubData(GL_ARRAY_BUFFER, 0, n * 6 * 36, rodData)
         glUseProgram(rod)
+        glBindTexture(GL_TEXTURE_2D, zoneTexture)
+        glUniform3fv(place(rod, "uPalette"), 4, scene.palette, 0)
         glUniform1i(place(rod, "uZones"), 0)
         glUniformMatrix4fv(place(rod, "uView"), 1, false, view, 0)
         glBindVertexArray(rods)
@@ -453,7 +466,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         val f = ByteBuffer.allocateDirect(faces.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer().apply { put(faces); flip() }
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, faces.size * 2, f, GL_STATIC_DRAW)
         var at = 0
-        for ((i, n) in intArrayOf(3, 3, 3, 2, 3, 1).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, Body.FLOATS * 4, at * 4); at += n }
+        for ((i, n) in intArrayOf(3, 3, 3, 2, 3, 1, 2).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, Body.FLOATS * 4, at * 4); at += n }
         glBindVertexArray(0)
         return Mesh(array, faces.size, ids)
     }
@@ -493,7 +506,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glAttachShader(id, shader(GL_VERTEX_SHADER, vertex))
         glAttachShader(id, shader(GL_FRAGMENT_SHADER, fragment))
         val names = when (vertex) {
-            "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone")
+            "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone", "aEnd")
             "spark.vert" -> listOf("aAt", "aLight")
             "rod.vert" -> listOf("aFoot", "aHead", "aCorner", "aZone")
             else -> listOf("aCorner")
@@ -510,7 +523,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         /** The ones that shine, for the glow. */
         const val LIT_ONES = 0
         const val SOLID = 1
-        const val GLASSY = 2
         val LIT = setOf("body.frag", "marble.frag", "rod.frag", "room.frag")
         val ROD = arrayOf(floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(-1f, 1f), floatArrayOf(1f, 0f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }

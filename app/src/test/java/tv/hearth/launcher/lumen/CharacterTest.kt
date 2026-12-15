@@ -44,6 +44,6 @@ class CharacterTest {
 
     @Test fun yellow_staysYellow() {
         val bold = Shades(listOf(50f to 0.95f), bold = true)
-        for (p in listOf(0f, 0.5f, 0.99f)) assertTrue(bold.note(p, 0, 0.5f).hue in 42f..58f)
+        assertEquals(50f, bold.bar(0).hue, 0.1f)
     }
 }

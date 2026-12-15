@@ -185,12 +185,12 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
                 val first = on(s.starts[0])
                 if (first < beat - 8 || first > beat + reach) continue
                 // The words after the first are only guessed at, so they are sung on the nearest beat; those that fall together are one phrase, if a short one.
-                val least = if (period < 420) 2.0 else 1.0
+                val least = Math.ceil(420 / (period * Run.SLOW)).coerceIn(1.0, 4.0)
                 val hits = ArrayList<Double>()
                 val words = ArrayList<String>()
                 for ((w, t) in s.words.zip(s.starts)) {
                     val at = if (hits.isEmpty()) 0.0 else Math.rint(on(t)) - first
-                    if (hits.isNotEmpty() && (at < hits.last() + least - 0.3 || words.last().length < 3)) { if (words.last().length + w.length < 10) words[words.lastIndex] += " $w" } else { hits.add(at); words.add(w) }
+                    if (hits.isNotEmpty() && (at < hits.last() + least - 0.3 || words.last().length < 3)) { if (words.last().length + w.length < 11) words[words.lastIndex] += " $w" } else { hits.add(at); words.add(w) }
                 }
                 add(Cue(first, Cue.Kind.Tiles, hits, words, note), hits.last() + 3)
             }
@@ -201,7 +201,7 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
         while (phase + k * stride <= beat + reach) {
             val at = phase + k * stride + 4
             val n = k.toLong()
-            val kind = when (n.mod(8L).toInt()) { 0, 4 -> Cue.Kind.Zigzag; 2, 6 -> Cue.Kind.Tiles; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 5 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
+            val kind = when (n.mod(9L).toInt()) { 0, 5 -> Cue.Kind.Zigzag; 8 -> Cue.Kind.Weave; 2 -> Cue.Kind.Tiles; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 4 -> Cue.Kind.Bowl; 6 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
             val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
             val long = if (hits.isNotEmpty()) hits.last() + 3 else 7.0
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
@@ -219,7 +219,8 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
         /** What the marble does on a word. */
         val MOVES = (
             all("down drop dropped dropping fall falls falling fell dive low deep under slide", Cue.Kind.Dip) +
-                all("over roll rolling rollin loop world circle circles back again upside", Cue.Kind.Loop) +
+                all("over roll rolling rollin loop back again upside", Cue.Kind.Loop) +
+                all("world circle circles bowl drain sink", Cue.Kind.Bowl) +
                 all("round around spin spinning turn turning twirl dizzy whirl merry", Cue.Kind.Spiral) +
                 all("shake shaking twist twisting wiggle sway swaying swing swinging dance dancing move moving groove side hips snake", Cue.Kind.Weave) +
                 all("jump jumping fly flying high higher up sky leap launch free", Cue.Kind.Hook) +

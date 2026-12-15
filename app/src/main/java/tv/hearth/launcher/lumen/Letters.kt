@@ -11,6 +11,9 @@ import kotlin.math.max
 internal class Letters(outlines: List<FloatArray>) {
     val faces = ArrayList<FloatArray>()
     val edges = ArrayList<FloatArray>()
+
+    /** For each of the [edges]: the way out at its two ends, shared with the edge before and the one after, so that curves are smooth and corners meet. */
+    val ends = ArrayList<FloatArray>()
     val width: Float
 
     init {
@@ -20,7 +23,9 @@ internal class Letters(outlines: List<FloatArray>) {
         width = max(0.2f, right - left)
         class Side(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
         val sides = ArrayList<Side>()
+        val runs = ArrayList<IntRange>()
         for (o in outlines) {
+            val begun = edges.size
             val n = o.size / 2
             for (i in 0 until n) {
                 val j = (i + 1) % n
@@ -31,6 +36,7 @@ internal class Letters(outlines: List<FloatArray>) {
                 // Which side is out is settled below, where it is known what is filled.
                 edges.add(floatArrayOf(s.x0, s.y0, s.x1, s.y1, (s.y1 - s.y0) / long, -(s.x1 - s.x0) / long))
             }
+            runs.add(begun until edges.size)
         }
         // Cut into level strips at every corner; between two cuts no outline bends, so what is filled there are plain four-sided pieces.
         val cuts = sides.flatMap { listOf(it.y0, it.y1) }.sorted().fold(ArrayList<Float>()) { a, y -> if (a.isEmpty() || y - a.last() > 0.004f) a.add(y); a }
@@ -52,6 +58,20 @@ internal class Letters(outlines: List<FloatArray>) {
             val y = (e[1] + e[3]) / 2 + e[5] * 0.01f
             if (faces.any { filled(it, x, y) }) { e[4] = -e[4]; e[5] = -e[5] }
         }
+        for (run in runs) for (i in run) {
+            val n = run.last - run.first + 1
+            fun meet(a: FloatArray, b: FloatArray): FloatArray {
+                val x = a[4] + b[4]
+                val y = a[5] + b[5]
+                // As far as keeps the line the same width round the corner, though not for ever at a sharp one.
+                val k = 2f / max(0.7f, x * x + y * y)
+                return floatArrayOf(x * k, y * k)
+            }
+            val e = edges[i]
+            val before = meet(edges[run.first + (i - run.first + n - 1) % n], e)
+            val after = meet(e, edges[run.first + (i - run.first + 1) % n])
+            ends.add(floatArrayOf(before[0], before[1], after[0], after[1]))
+        }
     }
 
     private fun filled(f: FloatArray, x: Float, y: Float): Boolean {
@@ -70,7 +90,7 @@ internal class Letters(outlines: List<FloatArray>) {
 
         fun of(text: String): Letters? = synchronized(made) {
             val draw = outline ?: return null
-            made.getOrPut(text) { runCatching { Letters(draw(text.uppercase())) }.getOrNull()?.takeIf { it.faces.isNotEmpty() && it.faces.size < 900 } }
+            made.getOrPut(text) { runCatching { Letters(draw(text.uppercase())) }.getOrNull()?.takeIf { it.faces.isNotEmpty() && it.faces.size < 3000 } }
         }
     }
 }

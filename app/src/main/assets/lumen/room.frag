@@ -67,9 +67,9 @@ void main() {
         // Matte, and over it the lamp itself seen faintly in the polish.
         float along = max(dot(to, r), 0.0);
         vec3 off = to - r * along;
-        sum += uGlow[i] * (0.013 * seam * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
+        sum += uGlow[i] * (0.0065 * seam * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
     }
-    if (gloss == 0.0) { float e = min(edge, 1.0 - edge) * 0.42; sum += uRing * (0.0007 / (e * e + 0.0009)) * step(0.5, fract(floor(course + 0.5) * 0.5 + 0.1)); }
+    if (gloss == 0.0) { float e = min(edge, 1.0 - edge) * 0.42; sum += uRing * (0.00020 / (e * e + 0.00022)) * step(0.5, fract(floor(course + 0.5) * 0.5 + 0.1)); }
     // The beams, seen in the air wherever the line of sight passes near one.
     for (int i = 0; i < 6; i++) {
         vec3 b = normalize(vec3(uBeam[i].zw, 1.0));
@@ -79,7 +79,7 @@ void main() {
         float near = dot(o, c);
         float at = dot(cross(o, b), c) / q;      // how far along the sight
         float off = near * near / q;
-        sum += uBeamLight[i] * step(0.1, at) * (0.00022 / (off + 0.00012) + 0.006 / (off + 0.03) * 0.35) * 0.55;
+        sum += uBeamLight[i] * step(0.1, at) * (0.00010 / (off + 0.00006) + 0.0003 / (off + 0.004)) * 0.60;
     }
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     color = vec4(shown(sum) + (grain - 0.5) / 160.0, 1.0);

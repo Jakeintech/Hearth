@@ -15,8 +15,8 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
     enum class Kind {
         /** A mushroom that swells when it is struck. */
         Bumper,
-        /** A plate on an axle over the track, set whirling by whatever goes under it. */
-        Spinner,
+        /** A paddle wheel over the track, set turning by whatever goes under it. */
+        Wheel,
         /** A bat under the end of a ramp, which throws the marble off. */
         Flipper,
         /** A ring to fly through. */
@@ -33,8 +33,8 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
         if (age >= 0) when (kind) {
             Kind.Bumper -> { val k = exp(-age / 0.09f); wide = 1 + 0.30f * k; tall = 1 - 0.18f * k }
             Kind.Hoop -> wide = 1 + 0.16f * exp(-age / 0.20f)
-            Kind.Spinner, Kind.Flipper -> {
-                val turn = if (kind == Kind.Spinner) 26f * (1 - exp(-age / 0.8f)) else 0.95f * (if (age < 0.06f) age / 0.06f else exp(-(age - 0.06f) / 0.16f))
+            Kind.Wheel, Kind.Flipper -> {
+                val turn = if (kind == Kind.Wheel) -15f * (1 - exp(-age / 1.1f)) else 0.95f * (if (age < 0.06f) age / 0.06f else exp(-(age - 0.06f) / 0.16f))
                 val c = cos(turn)
                 val s = sin(turn)
                 val b = a * c + u * s
@@ -52,7 +52,7 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
         fun shape(kind: Kind): Pair<FloatArray, ShortArray> {
             val v = ArrayList<Float>()
             val f = ArrayList<Short>()
-            fun corner(p: V, n: V, a: Float, b: Float) { for (q in floatArrayOf(p.x, p.y, p.z, 1f, 0f, 0f, 0f, 1f, 0f, a, b, n.x * 0.02f, n.y, n.z, 0.5f)) v.add(q) }
+            fun corner(p: V, n: V, a: Float, b: Float) { for (q in floatArrayOf(p.x, p.y, p.z, 1f, 0f, 0f, 0f, 1f, 0f, a, b, n.x * 0.02f, n.y, n.z, 0.5f, 9f, 9f)) v.add(q) }
             /** A shape turned round the upright: [line] is distance from the middle, height, and how bright an edge it is. */
             fun lathe(line: List<Triple<Float, Float, Boolean>>, round: Int) {
                 for (i in 0 until line.size - 1) {
@@ -84,7 +84,33 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
             }
             when (kind) {
                 Kind.Bumper -> lathe(listOf(Triple(0.062f, -0.12f, false), Triple(0.062f, 0.030f, false), Triple(0.100f, 0.052f, true), Triple(0.104f, 0.072f, true), Triple(0.085f, 0.098f, false), Triple(0.045f, 0.112f, false), Triple(0.001f, 0.116f, false)), 20)
-                Kind.Spinner -> { box(-0.007f, 0.007f, 0.070f, -0.052f, 0.052f); box(-0.005f, 0.005f, 0.125f, -0.005f, 0.005f) }
+                Kind.Wheel -> {
+                    // Eight paddles on a hub, between two hoops.
+                    for (i in 0 until 8) {
+                        val w = 2 * PI.toFloat() * i / 8
+                        val from = v.size
+                        box(-0.006f, 0.006f, 0.052f, 0.028f, 0.138f)
+                        val c = cos(w)
+                        val k = sin(w)
+                        for (q in from until v.size step Body.FLOATS) {
+                            val (x, z) = v[q] to v[q + 2]
+                            v[q] = x * c + z * k; v[q + 2] = z * c - x * k
+                            val (n, m) = v[q + 11] / 0.02f to v[q + 13]
+                            v[q + 11] = n * c + m * k; v[q + 13] = m * c - n * k
+                        }
+                    }
+                    val round = 16
+                    for (i in 0 until round) {
+                        val a = 2 * PI.toFloat() * i / round
+                        val b = 2 * PI.toFloat() * (i + 1) / round
+                        for (side in floatArrayOf(-1f, 1f)) for (face in floatArrayOf(-1f, 1f)) {
+                            val at = v.size / Body.FLOATS
+                            for ((w, r) in listOf(a to 0.085f, b to 0.085f, b to 0.104f, a to 0.104f)) corner(V(r * sin(w), side * 0.054f, r * cos(w)), V(0f, face, 0f), 0.118f, 0f)
+                            for (n in if (face > 0) intArrayOf(0, 1, 2, 0, 2, 3) else intArrayOf(0, 2, 1, 0, 3, 2)) f.add((at + n).toShort())
+                            for (n in if (face > 0) intArrayOf(0, 2, 1, 0, 3, 2) else intArrayOf(0, 1, 2, 0, 2, 3)) f.add((at + n).toShort())
+                        }
+                    }
+                }
                 Kind.Flipper -> box(-0.20f, 0.012f, 0.055f, -0.030f, 0f)
                 Kind.Hoop -> {
                     val around = 28

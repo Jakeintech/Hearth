@@ -104,12 +104,11 @@ internal class Shades(private val families: List<Pair<Float, Float>>, val bold: 
         return Tone((hue + SPREAD * along).mod(360f), saturation, (0.50f + 0.07f * bright + 0.08f * lively).coerceIn(0.4f, 0.68f))
     }
 
-    /** The colour of a note, for bold shades: [pitch] from 0 (deep) to 1 picks the family and how light it is. [shift] moves the families on by some. */
-    fun note(pitch: Float, shift: Int, lively: Float): Tone {
-        val x = pitch.coerceIn(0f, 0.999f) * families.size
-        val (hue, saturation) = families[(x.toInt() + shift).mod(families.size)]
-        val within = (x - x.toInt()) * 2 - 1
-        return Tone((hue + 7f * within).mod(360f), saturation, (0.52f + 0.05f * within + 0.06f * lively).coerceIn(0.4f, 0.66f))
+    /** The colour of bar number [bar]: one to a bar, in turn, every one as full as the next. */
+    fun bar(bar: Int): Tone {
+        val some = if (families.size > 1) families else listOf(families[0], (families[0].first + 165f).mod(360f) to families[0].second)
+        val (hue, saturation) = some[bar.mod(some.size)]
+        return Tone(hue, saturation, 0.5f)
     }
 
     /** Two colours to set against each other: the first family, and the one furthest from it round the wheel, or its opposite if there is only the one. */

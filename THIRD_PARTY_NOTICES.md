@@ -29,10 +29,9 @@ SOFTWARE.
 
 SIL Open Font License 1.1. Full text in `licenses/Inter-OFL.txt`.
 
-## Lilita One
+## Outfit — https://github.com/Outfitio/Outfit-Fonts
 
-Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One". SIL Open Font License 1.1.
-Full text in `licenses/LilitaOne-OFL.txt`. Used for the words in the Lumen background.
+Copyright 2021 The Outfit Project Authors. SIL Open Font License 1.1. Full text in `licenses/Outfit-OFL.txt`. Used for the words in the Lumen background.
 
 ## Sounds
 
