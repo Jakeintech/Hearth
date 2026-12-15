@@ -70,8 +70,11 @@ internal class Course(private val seed: Int) {
     /** True for a few small pads laid across the course as a metal rail, like the bars of a xylophone. */
     fun isRest(j: Int) = j > 0 && noise(j, 7) > 0.64f
 
+    /** True for a rest pad reached by a steep wire chute (a bingo cage's swoop) rather than a solid ramp: the quick drop. */
+    fun isChute(j: Int) = isRest(j) && noise(j, 9) > 0.45f
+
     /** How far pad [j + 1] lies below pad [j]. */
-    fun drop(j: Int): Float = if (isRest(j + 1)) 0.5f else 0.62f + 0.22f * noise(j, 6)
+    fun drop(j: Int): Float = if (isChute(j + 1)) 0.9f else if (isRest(j + 1)) 0.5f else 0.62f + 0.22f * noise(j, 6)
 
     fun y(j: Int): Float {
         while (ys.size <= j) {
@@ -82,6 +85,11 @@ internal class Course(private val seed: Int) {
     }
 
     fun x(j: Int): Float {
+        // Off the end of a ramp the marble carries on the way it was going, so the next pad lies beyond the ramp's end.
+        if (j >= 2 && isRest(j - 1)) {
+            val ran = x(j - 1) - x(j - 2)
+            return x(j - 1) + (if (ran >= 0f) 1f else -1f) * (0.55f + 0.5f * noise(j, 4))
+        }
         val side = if (j.mod(2) == 0) -1f else 1f
         val reach = if (isRest(j)) 0.12f else 0.38f + 0.5f * noise(j, 1)
         return side * reach + 0.3f * sin(j * 0.7f + phase)
@@ -231,16 +239,18 @@ internal class MarbleWorld(private val seed: Int, val words: WordTrack? = null) 
     private fun landed(weight: Float, colour: Int, word: Boolean) {
         pad++
         u = 0f
-        squash = 1f
-        light(pad, 0.5f + 0.45f * weight, colour, ring = true)
-        val kind = if (weight > 0.65f) 2 else if (weight > 0.4f) 0 else 1
-        notes.add(Note(pad, kind, colour, 0.6f + 0.7f * weight, hash(pad, 22) * 6.28f))
-        if (notes.size > 4) notes.removeAt(0)
+        // The end of a ramp is not a landing: the marble runs off it and falls on, with nothing struck.
+        if (!course.isRest(pad)) {
+            squash = 1f
+            light(pad, 0.5f + 0.45f * weight, colour, ring = true)
+            val kind = if (weight > 0.65f) 2 else if (weight > 0.4f) 0 else 1
+            notes.add(Note(pad, kind, colour, 0.6f + 0.7f * weight, hash(pad, 22) * 6.28f))
+            if (notes.size > 4) notes.removeAt(0)
+        }
         // The next flight: its height from the song's liveliness, or from the word it is going to.
         val pace = if (beat.locked(clock)) beat.period else seconds
-        apex = if (course.isRest(pad + 1)) 0f
+        apex = if (course.isRest(pad + 1) || course.isRest(pad)) 0f
         else 0.10f + 0.24f * (if (word) weight else landedStrength) * (0.7f + 0.6f * mood) * (pace / 0.5f).let { it * it }.coerceIn(0.5f, 1.4f)
-        if (course.isRest(pad)) squash = 0.3f
         departAt = clock
         rate = 1f / seconds
     }
@@ -304,7 +314,7 @@ internal class MarbleWorld(private val seed: Int, val words: WordTrack? = null) 
         val uu = u.coerceIn(0f, 1f)
         if (rolling) {
             // Down a rail: it starts slowly and gathers speed, as a marble on a slope does.
-            val s = uu * uu.let { Math.pow(it.toDouble(), 0.6).toFloat() }
+            val s = uu * uu.let { Math.pow(it.toDouble(), if (course.isChute(pad + 1)) 1.0 else 0.6).toFloat() }
             x = course.x(pad) + (course.x(pad + 1) - course.x(pad)) * s
             y = course.y(pad) + (course.y(pad + 1) - course.y(pad)) * s
             roll += (x - lastX) / 0.24f
@@ -378,6 +388,8 @@ internal fun Marble(
     val tubeGlow = ImageBitmap.imageResource(R.drawable.fx_tubeglow)
     val ramps = listOf(R.drawable.fx_ramp24, R.drawable.fx_ramp46, R.drawable.fx_ramp68).map { ImageBitmap.imageResource(it) }
     val rampGlow = listOf(R.drawable.fx_rampglow24, R.drawable.fx_rampglow46, R.drawable.fx_rampglow68).map { ImageBitmap.imageResource(it) }
+    val chutes = listOf(R.drawable.fx_chute24, R.drawable.fx_chute46, R.drawable.fx_chute68).map { ImageBitmap.imageResource(it) }
+    val chuteGlow = listOf(R.drawable.fx_chuteglow24, R.drawable.fx_chuteglow46, R.drawable.fx_chuteglow68).map { ImageBitmap.imageResource(it) }
     val notes = listOf(R.drawable.fx_note1, R.drawable.fx_note2, R.drawable.fx_note3, R.drawable.fx_note4).map { ImageBitmap.imageResource(it) }
     val time = rememberTicker(animated, 16)
     val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
@@ -390,7 +402,7 @@ internal fun Marble(
         HalfRes {
             Canvas(Modifier.fillMaxSize()) {
                 time.value
-                scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, notes, pulse.beat(), pulse.brightness(), calm, back = true)
+                scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, chutes, chuteGlow, notes, pulse.beat(), pulse.brightness(), calm, back = true)
             }
         }
         Canvas(Modifier.fillMaxSize()) {
@@ -408,12 +420,12 @@ internal fun Marble(
                 world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
                 world.step(dt, if (track != null) where.value() else -1L, playing)
             }
-            scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, notes, pulse.beat(), pulse.brightness(), calm, back = false, words = measurer)
+            scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, chutes, chuteGlow, notes, pulse.beat(), pulse.brightness(), calm, back = false, words = measurer)
         }
     }
 }
 
-private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, tube: ImageBitmap, tubeGlow: ImageBitmap, ramps: List<ImageBitmap>, rampGlow: List<ImageBitmap>, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean, words: androidx.compose.ui.text.TextMeasurer? = null) {
+private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, tube: ImageBitmap, tubeGlow: ImageBitmap, ramps: List<ImageBitmap>, rampGlow: List<ImageBitmap>, chutes: List<ImageBitmap>, chuteGlow: List<ImageBitmap>, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean, words: androidx.compose.ui.text.TextMeasurer? = null) {
     val w = size.width
     val h = size.height
     if (calm) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = 0.45f })
@@ -482,11 +494,16 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         val mirror = dx < 0f
         val want = Math.atan2(dy.toDouble(), Math.abs(dx).toDouble())
         // The picture whose run is closest to this slope, turned and stretched the rest of the way.
+        // A steep, quick drop is a wire chute like a bingo cage's; a gentler run is a solid ramp.
+        val chute = course.isChute(j + 1)
+        val specs = if (chute) CHUTES else RAMPS
+        val art = if (chute) chutes else ramps
+        val artGlow = if (chute) chuteGlow else rampGlow
         var pick = 0
-        for (k in RAMPS.indices) {
-            if (Math.abs(RAMPS[k].angle - want) < Math.abs(RAMPS[pick].angle - want)) pick = k
+        for (k in specs.indices) {
+            if (Math.abs(specs[k].angle - want) < Math.abs(specs[pick].angle - want)) pick = k
         }
-        val spec = RAMPS[pick]
+        val spec = specs[pick]
         val scaleBy = length / spec.length
         val turn = Math.toDegrees(want - spec.angle).toFloat()
         val lit = maxOf(world.glow[j + 1] ?: 0f, if (world.pad == j && world.rolling) 0.85f else 0f)
@@ -497,10 +514,10 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
             scale(scaleBy, scaleBy, Offset.Zero)
             translate(-spec.sx, -spec.sy)
         }) {
-            drawImage(ramps[pick], alpha = seen)
+            drawImage(art[pick], alpha = seen)
             if (lit > 0.03f) {
                 val filter = androidx.compose.ui.graphics.ColorFilter.tint(neon(colours.trio[course.colour(j)]), BlendMode.Modulate)
-                drawImage(rampGlow[pick], alpha = (lit * 1.3f).coerceAtMost(1f) * seen, colorFilter = filter, blendMode = BlendMode.Plus)
+                drawImage(artGlow[pick], alpha = (lit * 1.3f).coerceAtMost(1f) * seen, colorFilter = filter, blendMode = BlendMode.Plus)
             }
         }
     }
@@ -625,6 +642,12 @@ private val RAMPS = listOf(
     RampSpec(49.6f, 103.5f, 462.4f, 268.5f),
     RampSpec(83.6f, 86.3f, 397.4f, 345.7f),
     RampSpec(105.9f, 60.9f, 275.1f, 383.1f),
+)
+
+private val CHUTES = listOf(
+    RampSpec(23.6f, 58.2f, 413.4f, 332.8f),
+    RampSpec(47.8f, 44.5f, 344.2f, 408.4f),
+    RampSpec(66.1f, 27.4f, 225.9f, 450.6f),
 )
 
 /** A colour pushed to full glow, as the lit tubes of the reference videos are: the cover's hue, at least 70% saturated, at full brightness. */

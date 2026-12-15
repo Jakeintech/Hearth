@@ -18,7 +18,8 @@ class MarbleTest {
     @Test fun pads_runDownTheScreen_alternatingSides() {
         val c = course()
         for (j in 0 until 20) assertTrue(c.y(j + 1) > c.y(j))
-        assertTrue(c.x(0) < 0f && c.x(1) > 0f && c.x(2) < 0f)
+        assertTrue(c.x(0) < 0f)
+        assertTrue((0..20).any { c.x(it) < -0.2f } && (0..20).any { c.x(it) > 0.2f })
     }
 
     @Test fun aFlight_leavesRising_peaksAtTheApex_thenFallsOntoTheNextPad() {
@@ -40,7 +41,9 @@ class MarbleTest {
     }
 
     @Test fun aHit_landsTheMarbleOnTheNextPad_andLightsIt() {
-        val w = MarbleWorld(7)
+        // A seed whose first pad is a tube, not a ramp end (a ramp end is not struck).
+        val seed = (1..50).first { !Course(it).isRest(1) }
+        val w = MarbleWorld(seed)
         repeat(7) { w.step(0.05f) }
         val before = w.pad
         w.onset(0.8f, 0.2f)
@@ -141,6 +144,26 @@ class MarbleTest {
         val late = Math.abs(seen.last() - seen[seen.size * 3 / 4])
         assertTrue("early $early late $late", late > early)
         assertTrue(c.y(from + 1) > c.y(from))
+    }
+
+    @Test fun theEndOfARamp_isNotALanding_andTheMarbleCarriesOnTheSameWay() {
+        val c = course(7)
+        var checked = 0
+        for (j in 2..60) if (c.isRest(j - 1) && !c.isRest(j)) {
+            val ran = c.x(j - 1) - c.x(j - 2)
+            val onward = c.x(j) - c.x(j - 1)
+            assertTrue("pad $j runs on past the ramp end", ran * onward > 0f)
+            checked++
+        }
+        assertTrue(checked > 0)
+        val w = MarbleWorld(7)
+        var guard = 0
+        while (!w.rolling && guard++ < 4000) w.step(0.01f)
+        val ramp = w.pad + 1
+        while (w.pad != ramp && guard++ < 8000) w.step(0.01f)
+        assertTrue("no ring on a ramp end", w.rings.none { it.pad == ramp })
+        assertTrue("no glow struck on a ramp end", (w.glow[ramp] ?: 0f) < 0.3f)
+        assertTrue(w.squash < 0.05f)
     }
 
     @Test fun preview_hasTheMarbleMidRun() {
