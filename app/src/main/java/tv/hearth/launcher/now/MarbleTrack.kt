@@ -9,6 +9,8 @@ internal class WordTrack private constructor(
     /** When each word starts, in milliseconds of the song. */
     val landAt: LongArray,
     private val weights: FloatArray,
+    /** The sung word at each landing, as written in the lyrics (punctuation stripped). */
+    val texts: Array<String>,
 ) {
     val words: Int get() = landAt.size
 
@@ -31,15 +33,17 @@ internal class WordTrack private constructor(
         fun of(lines: List<Lyric>): WordTrack {
             val starts = ArrayList<Long>()
             val weights = ArrayList<Float>()
+            val texts = ArrayList<String>()
             lines.forEachIndexed { i, line ->
                 val words = line.text.split(' ').filter { it.isNotBlank() }
                 if (words.isEmpty()) return@forEachIndexed
                 wordStarts(words, line.atMillis, lines.getOrNull(i + 1)?.atMillis).forEachIndexed { n, t ->
                     starts.add(t)
                     weights.add((words[n].length / 9f).coerceIn(0.2f, 1f))
+                    texts.add(words[n].trim(',', '.', '!', '?', ';', ':', '"', '(', ')'))
                 }
             }
-            return WordTrack(starts.toLongArray(), weights.toFloatArray())
+            return WordTrack(starts.toLongArray(), weights.toFloatArray(), texts.toTypedArray())
         }
     }
 }

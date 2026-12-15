@@ -106,6 +106,43 @@ class MarbleTest {
         assertNull(d.feed(b, t + 150))
     }
 
+    @Test fun ontoASteadyBeat_theMarbleLandsOnTheBeats() {
+        val w = MarbleWorld(7)
+        var t = 0f
+        var pad = 0
+        val landings = ArrayList<Float>()
+        while (t < 14f) {
+            // A kick every half second, exactly.
+            if (Math.abs(t / 0.5f - Math.round(t / 0.5f)) < 0.001f) w.onset(0.9f, 0.1f)
+            w.step(0.01f)
+            t += 0.01f
+            if (w.pad != pad) { pad = w.pad; if (t > 9f) landings.add(t) }
+        }
+        assertTrue("landings ${landings.size}", landings.size >= 8)
+        for (l in landings) {
+            val off = Math.abs(l / 0.5f - Math.round(l / 0.5f)) * 0.5f
+            assertTrue("landing at $l is $off off the beat", off < 0.04f)
+        }
+    }
+
+    @Test fun downARail_theMarbleRolls_andGathersSpeed() {
+        val w = MarbleWorld(7)
+        // Find a rail: fall until the next pad is a rest pad.
+        var guard = 0
+        while (!w.rolling && guard++ < 4000) w.step(0.01f)
+        assertTrue(w.rolling)
+        val from = w.pad
+        val c = w.course
+        val seen = ArrayList<Float>()
+        while (w.pad == from && guard++ < 8000) { w.step(0.01f); seen.add(w.x) }
+        // On the way down the track it never rises above its start (no hopping) and it turns.
+        assertTrue(w.roll != 0f)
+        val early = Math.abs(seen[seen.size / 4] - seen[0])
+        val late = Math.abs(seen.last() - seen[seen.size * 3 / 4])
+        assertTrue("early $early late $late", late > early)
+        assertTrue(c.y(from + 1) > c.y(from))
+    }
+
     @Test fun preview_hasTheMarbleMidRun() {
         assertTrue(MarbleWorld.preview(3).pad > 0)
     }
