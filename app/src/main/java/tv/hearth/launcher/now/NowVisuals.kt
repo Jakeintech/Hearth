@@ -221,7 +221,7 @@ private fun MarbleSky(colours: NowColours, animated: Boolean, pulse: Pulse) {
         fun dark(c: Color, by: Float) = androidx.compose.ui.graphics.lerp(c, Color(0xFF05060C), by)
         drawRect(
             Brush.linearGradient(
-                listOf(dark(colours.trio[0], 0.82f), dark(colours.trio[1], 0.72f), dark(colours.trio[2], 0.8f)),
+                listOf(dark(colours.trio[0], 0.9f), dark(colours.trio[1], 0.86f), dark(colours.trio[2], 0.89f)),
                 Offset.Zero, Offset(size.width, size.height),
             ),
         )

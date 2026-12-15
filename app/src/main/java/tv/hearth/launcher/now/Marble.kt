@@ -37,7 +37,8 @@ import tv.hearth.launcher.R
 internal fun marblePalette(c: NowColours): NowColours {
     val hsv = FloatArray(3)
     val saturation = c.trio.map { android.graphics.Color.colorToHSV(it.toArgb(), hsv); hsv[1] }.average()
-    return if (saturation >= 0.22) c else NowColours(Color(0xFF6C8CFF), Color(0xFFB57BFF), Color(0xFFFF7DB6), c.deep)
+    val base = if (saturation >= 0.22) c else NowColours(Color(0xFF6C8CFF), Color(0xFFB57BFF), Color(0xFFFF7DB6), c.deep)
+    return NowColours(neon(base.accent), neon(base.second), neon(base.third), base.deep)
 }
 
 /** A musical note let go by a landing: it rises from the pad, swaying, and fades. */
@@ -48,20 +49,13 @@ internal class Ring(val pad: Int, val colour: Int, var age: Float = 0f)
 
 /**
  * The pads the marble falls through, in world units (one unit is a third of the screen's height), y growing
- * downward. They are laid out the same way every time from the song's seed, alternating left and right, with
- * the drop to each next pad growing with the time the marble has to fall: a long gap makes a long drop.
+ * downward. They are laid out the same way every time from the song's seed, alternating left and right.
  *
- * A flight from one pad to the next is a real fall. The marble leaves the pad rising to an apex [apex] above
- * it, then falls under gravity to the next pad. Given the apex and the drop, the gravity that makes the whole
- * flight last exactly [seconds] has a closed form, and the shape of the flight as a share of its time does not
- * depend on it, so [flight] needs only that share.
+ * A flight from one pad to the next is a real fall: the marble leaves the pad rising to an apex, then falls
+ * under gravity to the next pad. The shape of a flight as a share of its time depends only on the apex and the
+ * drop, so [flight] needs only that share, and the song decides how fast the share goes by.
  */
-internal class Course(
-    private val seed: Int,
-    private val seconds: (Int) -> Float,
-    private val rest: (Int) -> Boolean,
-    private val weight: (Int) -> Float,
-) {
+internal class Course(private val seed: Int) {
     private val ys = ArrayList<Float>().apply { add(0f) }
     private val phase = seed.mod(628) / 100f
 
@@ -70,15 +64,11 @@ internal class Course(
         return (v - floor(v)).toFloat()
     }
 
-    fun isRest(j: Int) = rest(j)
-
-    fun gliding(j: Int) = rest(j) || rest(j + 1)
+    /** True for a few small pads laid across the course as a metal rail, like the bars of a xylophone. */
+    fun isRest(j: Int) = j > 0 && noise(j, 7) > 0.8f
 
     /** How far pad [j + 1] lies below pad [j]. */
-    fun drop(j: Int): Float = if (gliding(j)) 0.34f else 0.5f + 0.5f * seconds(j).coerceIn(0.1f, 1f)
-
-    /** How high the marble rises after leaving pad [j]. */
-    fun apex(j: Int): Float = if (gliding(j)) 0.03f else 0.10f + 0.24f * weight(j).coerceIn(0f, 1f)
+    fun drop(j: Int): Float = if (isRest(j + 1)) 0.4f else 0.62f + 0.22f * noise(j, 6)
 
     fun y(j: Int): Float {
         while (ys.size <= j) {
@@ -90,42 +80,31 @@ internal class Course(
 
     fun x(j: Int): Float {
         val side = if (j.mod(2) == 0) -1f else 1f
-        val reach = if (rest(j)) 0.12f else 0.38f + 0.5f * noise(j, 1)
+        val reach = if (isRest(j)) 0.12f else 0.38f + 0.5f * noise(j, 1)
         return side * reach + 0.3f * sin(j * 0.7f + phase)
     }
 
     /** The slab's turn in radians: alternately one way and the other, about 18 degrees, a little different each. */
     fun tilt(j: Int): Float = (if (j.mod(2) == 0) -1f else 1f) * (0.31f + (noise(j, 2) - 0.5f) * 0.24f)
 
-    fun width(j: Int): Float = if (rest(j)) 0.5f else 0.95f + 0.2f * noise(j, 3)
+    fun width(j: Int): Float = if (isRest(j)) 0.5f else 0.95f + 0.2f * noise(j, 3)
 
     fun colour(j: Int): Int = j.mod(3)
 
-    /** Share of the flight spent rising before the fall begins. */
-    fun riseShare(j: Int): Float {
-        val a = apex(j)
-        return sqrt(a) / (sqrt(a) + sqrt(a + drop(j)))
-    }
-
-    /** Gravity, in units per second squared, that makes the flight from [j] last [seconds]. */
-    fun gravity(j: Int, seconds: Float): Float {
-        val a = apex(j)
-        val k = (sqrt(2f * a) + sqrt(2f * (a + drop(j)))) / seconds.coerceAtLeast(0.05f)
-        return k * k
-    }
+    /** Share of a flight with the given [apex] spent rising before the fall begins. */
+    fun riseShare(j: Int, apex: Float): Float = sqrt(apex) / (sqrt(apex) + sqrt(apex + drop(j)))
 
     /** Fills [out] with the marble's x and y after share [u] of the flight from pad [j] to the next. */
-    fun flight(j: Int, u: Float, out: FloatArray) {
-        val a = apex(j)
+    fun flight(j: Int, u: Float, apex: Float, out: FloatArray) {
         val dy = drop(j)
-        val ua = riseShare(j)
+        val ua = riseShare(j, apex)
         val y0 = y(j)
         out[1] = if (u < ua) {
             val s = u / ua
-            y0 - a * (1f - (1f - s) * (1f - s))
+            y0 - apex * (1f - (1f - s) * (1f - s))
         } else {
             val s = ((u - ua) / (1f - ua)).coerceIn(0f, 1f)
-            y0 - a + (a + dy) * s * s
+            y0 - apex + (apex + dy) * s * s
         }
         val ease = u * u * (3f - 2f * u)
         val x0 = x(j)
@@ -134,29 +113,33 @@ internal class Course(
 }
 
 /**
- * The marble run as a small simulation. Pads lie below the marble, which falls from one to the next and lands
- * on each as the song says: on a sung word when the lyrics are known ([drive]), otherwise on each hit in the
- * sound ([onset]), landing the instant it is heard.
+ * The marble run as a small simulation. The marble is always falling from pad to pad, and the song decides
+ * when it lands. With lyrics ([words]) it lands on each sung word at the word's time; the flight to a word starts
+ * once the word is under a second away. In between (an intro, a long instrumental, a held note, no lyrics at all)
+ * it lands on each beat it hears, at the pace of the beats it has been hearing, so it moves with the music rather
+ * than waiting for the words.
  */
-internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) {
-    private val liveWeights = HashMap<Int, Float>()
-    val course: Course = if (track != null) {
-        Course(seed, { track.seconds(it) }, { track.isRest(it) }, { track.weight(it) })
-    } else {
-        Course(seed, { LIVE_SECONDS }, { false }, { liveWeights[it] ?: 0.5f })
-    }
+internal class MarbleWorld(private val seed: Int, val words: WordTrack? = null) {
+    val course = Course(seed)
 
     /** The pad the marble last landed on, and how far through its flight to the next it is. */
     var pad = 0
         private set
     var u = 0f
         private set
+
+    /** How high the current flight rises. */
+    private var apex = 0.2f
     private var seconds = LIVE_SECONDS
     private var rate = 1f / LIVE_SECONDS
     private var lastOnsetAt = -1f
     private var landedStrength = 0.5f
     private var landedBand = 0.5f
-    private var lastLanded = -1
+
+    /** The word the current flight lands on, or -1 while it follows the beat; and the next word still to come. */
+    private var targetWord = -1
+    private var nextWord = 0
+    private var lastPosition = -1L
 
     val glow = HashMap<Int, Float>()
     val flash = HashMap<Int, Int>()
@@ -196,49 +179,42 @@ internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) 
     /** The pad the marble is heading for. */
     fun target(): Int = pad + 1
 
-    /** Follow the words: the marble is where [pose] says. A landing lights its pad and lets a note go. */
-    fun drive(pose: Pose) {
-        pad = pose.pad
-        u = pose.u
-        seconds = pose.seconds
-        if (pose.pad != lastLanded) {
-            val first = lastLanded < 0
-            lastLanded = pose.pad
-            if (!first) landed(pose.pad, pose.weight, pose.gliding, pose.pad.mod(3))
-        }
-    }
-
-    /** A hit in the sound while the words steer: the pad ahead flares, a little, without moving the marble. */
-    fun accent(strength: Float, band: Float) {
-        light(target(), 0.2f + 0.3f * strength, bandColour(band), ring = false)
-    }
+    /** True while the current flight is timed to a sung word, not to the beat. */
+    val onAWord: Boolean get() = targetWord >= 0
 
     private fun bandColour(band: Float) = if (band < 0.33f) 0 else if (band < 0.66f) 1 else 2
 
     /**
-     * A hit in the sound with no words to follow: the marble lands on it now. Early in a flight it is only
-     * an accent; later the flight is hurried so that the landing falls on the hit, in about 70 ms.
+     * A hit in the sound. Following the beat, the marble lands on it: early in a flight it is only an accent;
+     * later the flight is hurried so that the landing falls on the hit, in about 70 ms. Timed to a word, a hit
+     * only makes the pad ahead flare.
      */
     fun onset(strength: Float, band: Float) {
-        if (track != null) return
         if (lastOnsetAt >= 0f) {
             val gap = clock - lastOnsetAt
             if (gap in 0.2f..1.2f) seconds += (gap.coerceIn(0.28f, 0.8f) - seconds) * 0.3f
         }
         lastOnsetAt = clock
+        if (targetWord >= 0) {
+            light(target(), 0.2f + 0.3f * strength, bandColour(band), ring = false)
+            return
+        }
         landedStrength = strength
         landedBand = band
         if (u > 0.25f) rate = max(rate, (1f - u) / 0.07f) else light(target(), 0.2f + 0.3f * strength, bandColour(band), ring = false)
     }
 
-    private fun landed(at: Int, weight: Float, gliding: Boolean, colour: Int) {
-        squash = if (gliding) 0.3f else 1f
-        light(at, if (gliding) 0.25f else 0.5f + 0.45f * weight, colour, ring = !gliding)
-        if (!gliding) {
-            val kind = if (weight > 0.65f) 2 else if (weight > 0.4f) 0 else 1
-            notes.add(Note(at, kind, colour, 0.6f + 0.7f * weight, hash(at, 22) * 6.28f))
-            if (notes.size > 4) notes.removeAt(0)
-        }
+    private fun landed(weight: Float, colour: Int, word: Boolean) {
+        pad++
+        u = 0f
+        squash = 1f
+        light(pad, 0.5f + 0.45f * weight, colour, ring = true)
+        val kind = if (weight > 0.65f) 2 else if (weight > 0.4f) 0 else 1
+        notes.add(Note(pad, kind, colour, 0.6f + 0.7f * weight, hash(pad, 22) * 6.28f))
+        if (notes.size > 4) notes.removeAt(0)
+        // The next flight: its height from the song's liveliness, or from the word it is going to.
+        apex = 0.10f + 0.24f * (if (word) weight else landedStrength) * (0.7f + 0.6f * mood)
+        rate = 1f / seconds
     }
 
     private fun light(at: Int, amount: Float, colour: Int, ring: Boolean) {
@@ -250,19 +226,46 @@ internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) 
         }
     }
 
-    fun step(dt: Float) {
+    /**
+     * Moves the world on by [dt] seconds. [positionMillis] is where the song is (for the words) and [playing] says
+     * whether it is moving: paused, the marble waits on its pad.
+     */
+    fun step(dt: Float, positionMillis: Long = -1L, playing: Boolean = true) {
         clock += dt
-        if (track == null) {
-            u += rate * dt
-            if (u >= 1f) {
-                u -= 1f
-                pad++
-                liveWeights[pad] = landedStrength
-                landed(pad, landedStrength, false, bandColour(landedBand))
-                rate = 1f / seconds
+        val track = words
+        var remaining = Float.MAX_VALUE
+        if (track != null && positionMillis >= 0) {
+            // A jump in the song (a seek): forget the flight that was timed to a word and find the next word again.
+            if (lastPosition >= 0 && (positionMillis < lastPosition - 300 || positionMillis > lastPosition + 2500)) {
+                targetWord = -1
+                u = 0f
+                nextWord = track.firstAfter(positionMillis)
+            }
+            lastPosition = positionMillis
+            while (nextWord < track.words && track.landAt[nextWord] < positionMillis - 60) nextWord++
+            if (nextWord < track.words) remaining = (track.landAt[nextWord] - positionMillis) / 1000f
+            if (targetWord < 0 && remaining < RETARGET_SECONDS && playing) {
+                targetWord = nextWord
+                apex = 0.10f + 0.24f * track.weight(nextWord) * (0.7f + 0.6f * mood)
             }
         }
-        course.flight(pad, u.coerceIn(0f, 1f), at)
+        if (playing) {
+            if (targetWord >= 0 && track != null) {
+                val left = (track.landAt[targetWord] - positionMillis) / 1000f
+                if (left <= 0.02f || u >= 1f) {
+                    landed(track.weight(targetWord), pad.mod(3), true)
+                    nextWord = targetWord + 1
+                    targetWord = -1
+                } else {
+                    // Arrive exactly when the word is sung: the share left shrinks in step with the time left.
+                    u += (1f - u) * (dt / left).coerceAtMost(1f)
+                }
+            } else {
+                u += rate * dt
+                if (u >= 1f) landed(landedStrength, bandColour(landedBand), false)
+            }
+        }
+        course.flight(pad, u.coerceIn(0f, 1f), apex, at)
         x = at[0]
         y = at[1]
         // The camera follows the smooth descent of the course, not each bounce, so the marble is seen to bounce
@@ -273,7 +276,7 @@ internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) 
         camY += (base + 0.25f - camY) * follow
         camX += (x * 0.5f - camX) * (if (first) 1f else 1f - exp(-dt / 0.45f))
         squash *= exp(-dt * 16f)
-        val fade = exp(-dt * 3.2f)
+        val fade = exp(-dt * 2.2f)
         val it = glow.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
@@ -299,6 +302,9 @@ internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) 
     companion object {
         const val LIVE_SECONDS = 0.45f
 
+        /** A flight starts to follow a word once the word is this close, in seconds. */
+        const val RETARGET_SECONDS = 0.6f
+
         /** A world a moment into a tune, for a still picture. */
         fun preview(seed: Int): MarbleWorld = MarbleWorld(seed).also { w ->
             repeat(60) { n ->
@@ -321,6 +327,8 @@ internal fun Marble(
     val where = androidx.compose.runtime.rememberUpdatedState(position)
     val track = remember(lyrics) { lyrics?.let { WordTrack.of(it) }?.takeIf { !it.isEmpty() } }
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
+    val tube = ImageBitmap.imageResource(R.drawable.fx_tube)
+    val tubeGlow = ImageBitmap.imageResource(R.drawable.fx_tubeglow)
     val notes = listOf(R.drawable.fx_note1, R.drawable.fx_note2, R.drawable.fx_note3, R.drawable.fx_note4).map { ImageBitmap.imageResource(it) }
     val time = rememberTicker(animated, 16)
     val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
@@ -332,7 +340,7 @@ internal fun Marble(
         HalfRes {
             Canvas(Modifier.fillMaxSize()) {
                 time.value
-                scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm, back = true)
+                scene(world, palette, ball, tube, tubeGlow, notes, pulse.beat(), pulse.brightness(), calm, back = true)
             }
         }
         Canvas(Modifier.fillMaxSize()) {
@@ -341,26 +349,21 @@ internal fun Marble(
                 val dt = ((now - last[0]).coerceIn(0L, 100L)) / 1000f
                 last[0] = now
                 val heard = pulse.takeOnset()
-                if (track != null) {
-                    // The words steer; the sound adds accents.
-                    world.drive(track.pose(where.value(), playing))
-                    if (heard != null) world.accent(heard.strength, heard.band)
-                } else if (heard != null) {
-                    world.onset(heard.strength, heard.band)
-                } else if (!pulse.live && now - last[1] > (60_000f / (82f + 40f * pulse.energy())).toLong()) {
+                if (heard != null) world.onset(heard.strength, heard.band)
+                else if (!pulse.live && now - last[1] > (60_000f / (82f + 40f * pulse.energy())).toLong()) {
                     // Nothing to hear: keep a gentle drawn pulse going.
                     last[1] = now
                     world.onset(0.55f, ((now / 700) % 3) / 2f)
                 }
                 world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
-                world.step(dt)
+                world.step(dt, if (track != null) where.value() else -1L, playing)
             }
-            scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm, back = false)
+            scene(world, palette, ball, tube, tubeGlow, notes, pulse.beat(), pulse.brightness(), calm, back = false)
         }
     }
 }
 
-private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean) {
+private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, tube: ImageBitmap, tubeGlow: ImageBitmap, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean) {
     val w = size.width
     val h = size.height
     if (calm) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = 0.45f })
@@ -401,9 +404,10 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
             val fy = k * farStep + 0.4f * sin(k * 2.3f)
             val fx = (if (k.mod(2) == 0) -1.4f else 1.5f) + 0.5f * sin(k * 1.7f)
             val c = Offset(anchorX + (fx - world.camX * 0.5f) * unit * spread * 0.55f, anchorY + (fy - world.camY * 0.5f) * unit * 0.55f)
-            rotate(if (k.mod(2) == 0) -14f else 14f, c) {
-                drawRoundRect(Color(0xFF10121C).copy(alpha = 0.55f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f))
-                drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f), style = Stroke(0.5.dp.toPx()))
+            val tw = unit * 0.95f
+            val th = tw * tube.height / tube.width
+            scale(if (k.mod(2) == 0) 1f else -1f, 1f, c) {
+                drawImage(tube, dstOffset = IntOffset((c.x - tw / 2).toInt(), (c.y - th / 2).toInt()), dstSize = IntSize(tw.toInt(), th.toInt()), alpha = 0.3f)
             }
         }
 
@@ -430,25 +434,28 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         val hit = colours.trio[world.flash[j] ?: course.colour(j)]
         val left = cx - wpx / 2
         val top = cy - hpx / 2
-        rotate(Math.toDegrees(course.tilt(j).toDouble()).toFloat() * (if (rail) 0.5f else 1f), Offset(cx, cy)) {
-            // The peg it stands on, and the slab's thickness.
-            if (!rail) drawLine(lerp(tint, Color.Black, 0.6f).copy(alpha = 0.55f * seen), Offset(cx, cy + hpx / 2), Offset(cx, cy + hpx / 2 + unit * 0.22f), 3.dp.toPx(), StrokeCap.Round)
-            drawRoundRect(lerp(tint, Color.Black, 0.75f).copy(alpha = seen), Offset(left, top + thick), Size(wpx, hpx), corner)
+        rotate(Math.toDegrees(course.tilt(j).toDouble()).toFloat() * (if (rail) 0.5f else 2.2f), Offset(cx, cy)) {
             if (rail) {
+                drawRoundRect(lerp(tint, Color.Black, 0.75f).copy(alpha = seen), Offset(left, top + thick), Size(wpx, hpx), corner)
                 drawRoundRect(Color(0xFFD5DCE6).copy(alpha = 0.85f * seen), Offset(left, top), Size(wpx, hpx), corner)
                 drawRoundRect(Color.White.copy(alpha = 0.8f * seen), Offset(left, top), Size(wpx, hpx * 0.45f), corner)
             } else {
-                drawRoundRect(tint.copy(alpha = (0.3f + 0.55f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner)
-                // A sheen across the glass, and the inset colour band at its edge that reads as refraction.
-                drawRoundRect(
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f * seen), Color.Transparent), Offset(left, top), Offset(left + wpx * 0.6f, top + hpx)),
-                    Offset(left, top), Size(wpx, hpx), corner,
-                )
-                drawRoundRect(lighten(tint).copy(alpha = 0.3f * seen), Offset(left + 2.dp.toPx(), top + 2.dp.toPx()), Size(wpx - 4.dp.toPx(), hpx - 4.dp.toPx()), corner, style = Stroke(1.dp.toPx()))
-                drawRoundRect(Color.White.copy(alpha = (0.55f + 0.45f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner, style = Stroke(1.2.dp.toPx()))
-                if (glow > 0.03f) {
-                    drawRoundRect(hit.copy(alpha = 0.75f * glow * seen), Offset(left, top), Size(wpx, hpx), corner, blendMode = BlendMode.Plus)
-                    drawRoundRect(hit.copy(alpha = 0.35f * glow * seen), Offset(left - 3.dp.toPx(), top - 3.dp.toPx()), Size(wpx + 6.dp.toPx(), hpx + 6.dp.toPx()), CornerRadius(11.dp.toPx()), style = Stroke(6.dp.toPx()), blendMode = BlendMode.Plus)
+                // A dark glass tube, rendered in Blender, that lights up in the cover's colour when the marble lands.
+                // Every other one is turned the other way, as in the reference videos.
+                val tubeW = wpx * 1.2f
+                val tubeH = tubeW * tube.height / tube.width
+                val flip = if (j.mod(2) == 0) 1f else -1f
+                scale(flip, 1f, Offset(cx, cy)) {
+                    val at = IntOffset((cx - tubeW / 2).toInt(), (cy - tubeH / 2).toInt())
+                    val size = IntSize(tubeW.toInt().coerceAtLeast(1), tubeH.toInt().coerceAtLeast(1))
+                    drawImage(tube, dstOffset = at, dstSize = size, alpha = seen)
+                    if (glow > 0.02f) {
+                        val vivid = neon(tint)
+                        val filter = androidx.compose.ui.graphics.ColorFilter.tint(vivid, BlendMode.Modulate)
+                        drawImage(tubeGlow, dstOffset = at, dstSize = size, alpha = (glow * 1.5f).coerceAtMost(1f) * seen, colorFilter = filter, blendMode = BlendMode.Plus)
+                        // Over-bright while it is fresh: the second pass is what makes the tube look lit from inside.
+                        if (glow > 0.45f) drawImage(tubeGlow, dstOffset = at, dstSize = size, alpha = (glow - 0.45f) * 1.6f * seen, colorFilter = filter, blendMode = BlendMode.Plus)
+                    }
                 }
             }
         }
@@ -507,6 +514,15 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         )
     }
     if (calm) drawContext.canvas.restore()
+}
+
+/** A colour pushed to full glow, as the lit tubes of the reference videos are: the cover's hue, at least 70% saturated, at full brightness. */
+private fun neon(c: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[1] = maxOf(hsv[1], 0.7f)
+    hsv[2] = 1f
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 private fun lighten(c: Color) = Color(c.red + (1f - c.red) * 0.45f, c.green + (1f - c.green) * 0.45f, c.blue + (1f - c.blue) * 0.45f)
