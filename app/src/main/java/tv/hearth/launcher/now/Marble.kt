@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -28,6 +29,16 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import tv.hearth.launcher.R
+
+/**
+ * The colours the marble run is drawn with: the cover's own, unless the cover has almost none (a grey or black
+ * one), when the pads would all be grey. Then a cool blue, violet and pink, as in the reference videos.
+ */
+internal fun marblePalette(c: NowColours): NowColours {
+    val hsv = FloatArray(3)
+    val saturation = c.trio.map { android.graphics.Color.colorToHSV(it.toArgb(), hsv); hsv[1] }.average()
+    return if (saturation >= 0.22) c else NowColours(Color(0xFF6C8CFF), Color(0xFFB57BFF), Color(0xFFFF7DB6), c.deep)
+}
 
 /** A musical note let go by a landing: it rises from the pad, swaying, and fades. */
 internal class Note(val pad: Int, val kind: Int, val colour: Int, val size: Float, val phase: Float, var age: Float = 0f)
@@ -314,6 +325,7 @@ internal fun Marble(
     val time = rememberTicker(animated, 40)
     val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
     val last = remember { longArrayOf(0L, 0L) }
+    val palette = remember(colours) { marblePalette(colours) }
     Canvas(modifier.fillMaxSize()) {
         val now = time.value
         if (animated && now != last[0]) {
@@ -334,7 +346,7 @@ internal fun Marble(
             world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
             world.step(dt)
         }
-        scene(world, colours, ball, notes, pulse.beat(), pulse.brightness(), calm)
+        scene(world, palette, ball, notes, pulse.beat(), pulse.brightness(), calm)
     }
 }
 
@@ -412,7 +424,7 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
                 drawRoundRect(Color(0xFFD5DCE6).copy(alpha = 0.85f * seen), Offset(left, top), Size(wpx, hpx), corner)
                 drawRoundRect(Color.White.copy(alpha = 0.8f * seen), Offset(left, top), Size(wpx, hpx * 0.45f), corner)
             } else {
-                drawRoundRect(tint.copy(alpha = (0.22f + 0.6f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner)
+                drawRoundRect(tint.copy(alpha = (0.3f + 0.55f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner)
                 // A sheen across the glass, and the inset colour band at its edge that reads as refraction.
                 drawRoundRect(
                     Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f * seen), Color.Transparent), Offset(left, top), Offset(left + wpx * 0.6f, top + hpx)),
