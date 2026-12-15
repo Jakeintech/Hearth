@@ -109,17 +109,6 @@ A TV maker's own button, say, can open any app. It needs the Home button service
 `adb logcat | grep keyCode=` and press it. To give the button back:
 `adb shell settings delete global hearth_remote_button`.
 
-### Lyrics
-
-In the full-screen player, press Down for the words, shown line by line as they are sung, the current one
-large and white. Off until you turn it on: Control Center, Hearth, "Lyrics". Needs the now playing
-extra above.
-
-Android does not tell Hearth the lyrics, so they come from [LRCLIB](https://lrclib.net), a free, open
-database. **Turning this on sends the song's artist, title and length to lrclib.net**, only while the
-player is open and only then. Nothing else is sent. Songs it does not have show no lyrics. The words
-are community-contributed and still the writers' copyright: this is for watching on your own TV.
-
 ### Sounds
 
 A soft loop while you move, a click for OK and a tone for Back. Turn them off under Sounds in Hearth's
