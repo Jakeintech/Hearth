@@ -88,8 +88,8 @@ def look_at(eye, at, lens, w=W, h=H):
 
 
 def source(name):
-    head = '#version 330\nprecision highp float;\n'
-    return head + (open(f'{SHADERS}/light.glsl').read() if name.endswith('.frag') else '') + open(f'{SHADERS}/{name}').read()
+    head = '#version 330\n'
+    return head + (re.sub('precision .*;', '', open(f'{SHADERS}/light.glsl').read()) if name.endswith('.frag') else '') + re.sub('precision .*;', '', open(f'{SHADERS}/{name}').read())
 
 
 def hero():
@@ -134,6 +134,7 @@ def main():
     tex.use(0)
     ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND)
     ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+    body['uSolid'].value = .46
     for prog in (body, ball):
         prog['uView'].write(view.T.astype('f4').tobytes())
         prog['uEye'].value = tuple(eye)

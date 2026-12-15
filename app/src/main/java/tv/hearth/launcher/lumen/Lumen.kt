@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.File
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -32,6 +33,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import tv.hearth.launcher.now.BeatHand
+import tv.hearth.launcher.now.Lyric
 import tv.hearth.launcher.now.Part
 import tv.hearth.launcher.now.Pulse
 import tv.hearth.launcher.now.Shades
@@ -50,8 +52,25 @@ internal fun lightOf(t: Tone): FloatArray {
  * Directs the run for one song: keeps track laid ahead of the marble, shows the marble where the beat says it is, lights the
  * strips and moves the eye. Called on the drawing thread; new track is worked out on a thread of its own.
  */
-internal class Show(seed: Int, private val pulse: Pulse) {
+internal class Show(seed: Int, private val pulse: Pulse, private val file: File? = null, seconds: Int = 0) {
     private val run = Run(seed)
+
+    /** What is written down of the song this time, and what was the last time. */
+    private val score = if (seconds > 0) Score(seconds) else null
+    @Volatile private var known: Score? = null
+    @Volatile private var moments: List<Moment> = emptyList()
+    @Volatile var lyrics: List<Lyric>? = null
+        set(value) { if (field !== value) { field = value; plan() } }
+
+    /** Where the song is, in milliseconds, or negative. */
+    @Volatile var position: () -> Long = { -1L }
+
+    private fun plan() {
+        val said = lyrics?.let(Shape::of).orEmpty()
+        val heard = known?.takeIf { it.known > 0.6f }?.moments().orEmpty()
+        moments = (said + heard.filter { h -> said.none { abs(it.at - h.at) < 9_000 } }).sortedBy { it.at }
+        if (Log.isLoggable("HearthSync", Log.DEBUG)) Log.d("HearthSync", "lumen plan: said ${said.map { it.at / 1000 }} heard ${heard.map { it.at / 1000 }} known ${known?.known}")
+    }
     private val hand = BeatHand()
     @Volatile var shades: Shades = Shades.Pearl
     @Volatile var playing = true
@@ -63,16 +82,23 @@ internal class Show(seed: Int, private val pulse: Pulse) {
     @Volatile private var beat = 0.0
 
     private val builder = Thread({
+        known = file?.takeIf { it.exists() }?.let(Score::load)
+        if (known != null) plan()
         while (!closed) {
             val ahead = synchronized(run.lock) { run.placed.lastOrNull()?.beat ?: -1.0 }
             if (ahead < beat + AHEAD) run.lay(ask) else Thread.sleep(15)
         }
+        // Kept if it is better than what there was.
+        if (file != null && score != null && score.known > max(0.6f, (known?.known ?: 0f) - 0.02f)) score.save(file)
     }, "track").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = true; start() }
 
     private var time = 0f
     private var clock = 0.0
     private val litAt = FloatArray(Scene.RING) { -1f }
     private val litZone = IntArray(Scene.RING) { -1 }
+    /** The note each zone was lit with: 0 for the lowest to 1, or negative for none; and how loud it was. */
+    private val litNote = FloatArray(Scene.RING) { -1f }
+    private val litLoud = FloatArray(Scene.RING)
     private var lastZone = -1
     private val turn = floatArrayOf(0.35f, 0.5f, 0.1f, 0.78f)
     private var heading = 0f
@@ -81,11 +107,13 @@ internal class Show(seed: Int, private val pulse: Pulse) {
     private val side = Follow(0.9f)
     private val far = Follow(0.8f)
     private val height = Follow(0.22f)
+    private val aside = Follow(0.7f)
     private val floor = Follow(2.2f)
     private val shift = Follow(0.6f)
     private var sideNow = 1f
     private var sideSince = 0f
     private var piece = -1
+    private val lights = HashMap<Tone, FloatArray>()
 
     fun update(scene: Scene, dt: Float) {
         val now = SystemClock.uptimeMillis() / 1000.0
@@ -95,7 +123,13 @@ internal class Show(seed: Int, private val pulse: Pulse) {
         val ready = synchronized(run.lock) { run.placed.size > 4 && run.placed.last().beat > hand.beat + 3 }
         if (playing && ready) hand.step(now, dt.toDouble(), grid, 60.0 / (82 + 40 * pulse.energy()))
         beat = hand.beat
-        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat())
+        val at = position()
+        val ms = hand.period * 1000
+        val cues = Director(moments, known).cues(hand.beat, at, ms)
+        // Close to a moment that is known to be big, the run builds for it whatever is sounding now.
+        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues)
+        val tune = pulse.tune
+        if (playing && at >= 0) score?.write(at, tune?.takeIf { it.sure > 0.35f }?.midi, tune?.strength ?: 0f, pulse.fullness)
         if (!ready) return
         time += dt
         val was = clock
@@ -166,12 +200,14 @@ internal class Show(seed: Int, private val pulse: Pulse) {
         val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone } ?: pieces.last()
         val next = pieces.getOrNull(pieces.indexOf(at) + 1) ?: at
         val show = at.piece.name in GRAND || next.piece.name in GRAND
-        val k = far.to((if (show) 1.5f else 1f) * (if (part == Part.Chorus) 1.15f else if (part == Part.Quiet) 0.94f else 1f), dt)
+        val k = far.to((if (at.piece.name == "leap" || next.piece.name == "leap") 1.8f else if (show) 1.45f else 1f) * (if (part == Part.Chorus) 1.15f else if (part == Part.Quiet) 0.94f else 1f), dt)
         val z = height.to(s.at.z, dt)
+        val profile = aside.to(if (at.piece.name == "tiles" || next.piece.name == "tiles") 1f else 0f, dt)
         fun from(side: Float, k: Float): V {
             val c = cos(h)
             val n = sin(h)
-            val back = 0.34f * k
+            // Rows of tiles are seen from the side, so that every strike shows.
+            val back = 0.34f * k * (1 - 0.8f * profile)
             val off = 0.70f * k * side
             return V(s.at.x - c * back + n * off, s.at.y - n * back - c * off, z + 0.17f + 0.22f * (k - 0.9f))
         }
@@ -206,27 +242,42 @@ internal class Show(seed: Int, private val pulse: Pulse) {
     private fun light(scene: Scene, s: Sample, pieces: List<Placed>, energy: Float, part: Part) {
         val reached = (s.zone + 0.35f).toInt()
         if (lastZone < 0) lastZone = reached
-        while (lastZone <= reached) { litAt[lastZone % Scene.RING] = time; litZone[lastZone % Scene.RING] = lastZone; lastZone++ }
+        val tune = pulse.tune?.takeIf { it.sure > 0.25f }
+        while (lastZone <= reached) {
+            val k = lastZone % Scene.RING
+            litAt[k] = time; litZone[k] = lastZone
+            litNote[k] = tune?.let { ((it.midi - 50) / 30f).coerceIn(0f, 1f) } ?: -1f
+            litLoud[k] = tune?.strength ?: 0.6f
+            lastZone++
+        }
         val since = (hand.beat - Math.floor(hand.beat)).toFloat() * hand.period.toFloat()
         val kick = exp(-since / 0.15f)
         val lively = when (part) { Part.Quiet -> 0f; Part.Normal -> 0.5f; Part.Chorus -> 1f }
         val z = scene.zones
+        if (lights.size > 400) lights.clear()
         var inPhrase = 0
         var phrase = -1
         for (p in pieces) {
             if (p.phrase != phrase) { phrase = p.phrase; inPhrase = 0 }
             for (i in 0 until p.piece.zones) {
                 val zone = p.zone + i
-                val c = lightOf(shades.tone(phrase, ((inPhrase + i.toFloat() / p.piece.zones) / 4).coerceAtMost(1f), lively))
                 val off = zone + 0.5f - s.zone
                 val k = zone % Scene.RING
-                var level = if (zone < lastZone && litZone[k] == zone) {
+                val lit = zone < lastZone && litZone[k] == zone
+                // What has been played keeps the colour of its note: the deep ones in the cover's deepest shades, the high in its brightest.
+                val place = if (lit && litNote[k] >= 0) litNote[k] else ((inPhrase + i.toFloat() / p.piece.zones) / 4).coerceAtMost(1f)
+                val tone = shades.tone(if (lit && litNote[k] >= 0) phrase and 1 else phrase, (place * 24).toInt() / 24f, lively)
+                val c = lights.getOrPut(tone) { lightOf(tone) }
+                val tile = p.piece.tiles.isNotEmpty() && i >= p.piece.spans[0].zones && i < p.piece.spans[0].zones + p.piece.tiles.size
+                var level = if (lit) {
                     val age = time - litAt[k]
                     val voice = pulse.band(((zone * 0.618f) % 1f) * 0.8f)
                     (0.8f * exp(-age / 0.40f) + 0.75f * exp(-age / 5f) + 0.30f) * (if (voice != null) 0.65f + 0.8f * voice else 1f)
                 } else {
                     0.15f + 0.35f * exp(-max(off, 0f) / 1.3f)
                 }
+                // A tile waits half lit, so that the eye goes on ahead to it, and rings out when it is struck, as loud as its note.
+                if (tile) level = if (lit) 0.25f + (1.3f + 1.3f * litLoud[k]) * exp(-(time - litAt[k]) / 0.55f) else 0.34f
                 level *= 1 + 0.7f * kick * exp(-abs(off) / 3.5f)
                 // In a chorus waves of light run on ahead of the marble.
                 if (part == Part.Chorus) level += 0.55f * max(0f, sin(2 * PI.toFloat() * (zone / 9f - (hand.beat / 2).toFloat() % 1f))).pow(5) * (0.4f + 0.6f * energy)
@@ -243,7 +294,7 @@ internal class Show(seed: Int, private val pulse: Pulse) {
     private companion object {
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 18.0
-        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90")
+        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles")
     }
 }
 
@@ -269,8 +320,10 @@ private class LumenSurface(context: Context) : GLSurfaceView(context) {
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(Config)
-        // The TV stretches 1080 lines over its panel itself.
-        holder.setFixedSize(1920, 1080)
+        // Most of the picture is soft light. The TV's own scaler stretches it over the panel for nothing; the words over it are
+        // drawn apart from this, at full size.
+        val lines = android.provider.Settings.Global.getInt(context.contentResolver, "hearth_lumen_lines", 720)
+        holder.setFixedSize(lines * 16 / 9, lines)
         preserveEGLContextOnPause = true
         setRenderer(LumenRenderer(context.assets) { scene, dt -> show?.update(scene, dt) })
         isFocusable = false
@@ -279,15 +332,20 @@ private class LumenSurface(context: Context) : GLSurfaceView(context) {
 
 /** LUMEN: a glass marble on a run of clear acrylic lit from inside, laid for the song as it plays. */
 @Composable
-internal fun Lumen(art: Bitmap?, seed: Int, pulse: Pulse, calm: Boolean, beside: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
+internal fun Lumen(
+    art: Bitmap?, seed: Int, pulse: Pulse, calm: Boolean, beside: Boolean, playing: Boolean, modifier: Modifier = Modifier,
+    lyrics: List<Lyric>? = null, seconds: Int = 0, position: () -> Long = { -1L },
+) {
     val shades = remember(art) { art?.let { shadesOf(sampleOf(it, 40)) } ?: Shades.Pearl }
-    val show = remember(seed, pulse) { Show(seed, pulse) }
+    val context = LocalContext.current
+    val show = remember(seed, pulse) { Show(seed, pulse, File(context.filesDir, "lumen/$seed.score"), seconds) }
     DisposableEffect(show) {
         pulse.follow(true)
-        onDispose { show.closed = true; pulse.follow(false) }
+        pulse.hearNotes(true)
+        onDispose { show.closed = true; pulse.hearNotes(false); pulse.follow(false) }
     }
     DisposableEffect(seed) { pulse.newSong(); onDispose { } }
-    SideEffect { show.shades = shades; show.playing = playing; show.calm = calm; show.beside = beside }
+    SideEffect { show.shades = shades; show.playing = playing; show.calm = calm; show.beside = beside; show.lyrics = lyrics; show.position = position }
     AndroidView({ LumenSurface(it) }, modifier.fillMaxSize(), onRelease = { it.onPause() }, update = { it.show = show })
     // Track may pass behind the words; a soft shade keeps them easy to read.
     if (beside) {

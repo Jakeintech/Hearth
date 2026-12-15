@@ -42,7 +42,7 @@ void main() {
     // Light comes from both walls, low down, and from under the groove; a small lamp keeps it readable.
     float sideways = dot(nn, uLeft);
     float low = 0.55 - 0.45 * dot(nn, up);
-    vec3 fill = here * (0.10 + 0.20 * low * (0.35 + abs(sideways))) + ahead * 0.05;
+    vec3 fill = here * (0.16 + 0.42 * low * (0.45 + abs(sideways))) + ahead * 0.06;
     float lamp = max(dot(nn, uKey), 0.0);
     vec3 sum = base * (fill + vec3(1.15) * lamp * lamp + vec3(0.07));
     // In the glass: the strips as bright curves, the lamp as a point.
@@ -52,7 +52,8 @@ void main() {
     float lines = 0.0;
     for (int i = 0; i < 2; i++) {
         vec2 c = vec2(i == 0 ? STRIP.x : -STRIP.x, STRIP.y);
-        lines += smoothstep(0.011, 0.004, pass(at, s, c).x) + 0.35 * smoothstep(0.006, 0.002, pass(at, s, vec2(c.x * 0.87, 0.085)).x);
+        // The wall it runs beside is one broad light; its top edge is the brightest line in it.
+        lines += 0.55 * smoothstep(0.050, 0.008, pass(at, s, c).x) + 0.6 * smoothstep(0.007, 0.002, pass(at, s, vec2(c.x * 0.87, 0.085)).x);
     }
     sum += here * lines * (0.10 + 0.9 * f);
     sum += vec3(1.0, 0.97, 0.92) * (smoothstep(0.988, 0.994, dot(m, uKey)) * 1.6 + 0.05 * f);

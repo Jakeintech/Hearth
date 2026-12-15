@@ -130,7 +130,8 @@ fun NowScreen(
         label = stringResource(R.string.now_playing, now.title),
     ) {
         PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying,
-            beside = lyricsOn, lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) })
+            beside = lyricsOn, lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) },
+            seconds = ((now.durationMillis ?: 0L) / 1000).toInt().coerceIn(0, 3_600))
         when (tab) {
             PlayerTab.Backgrounds -> {
                 Tile(colours, 28.dp, fade.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {

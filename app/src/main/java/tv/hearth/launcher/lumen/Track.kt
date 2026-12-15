@@ -113,16 +113,25 @@ internal class Span(way: Way, mirror: Boolean) {
     }
 }
 
-/** A kind of piece. [turns] is how far it turns, in degrees to the left; [mirrored] pieces turn the other way. */
-internal class Piece(val name: String, val mirrored: Boolean, ways: List<Way>, degrees: Float) {
+/**
+ * A bar the marble strikes in passing, like one of a marimba: the middle of its top, and how fast it sends the marble up again. [low] is
+ * how deep its note is, 0 (high) to 1: as on the instrument, the deeper the note the longer and broader the bar, and the deep ones lie to the left.
+ */
+internal class Tile(val at: V, val up: Float, val low: Float)
+
+/**
+ * A kind of piece. Mirrored pieces turn the other way. Between two spans there may be [tiles]; [air] is the line the marble
+ * takes through a gap, for pieces made to measure, so that nothing is built across it.
+ */
+internal class Piece(val name: String, val mirrored: Boolean, ways: List<Way>, degrees: Float, val tiles: List<Tile> = emptyList(), air: List<V> = emptyList()) {
     val spans = ways.map { Span(it, mirrored) }
     val turn = Math.toRadians((if (mirrored) -degrees else degrees).toDouble()).toFloat()
     val end: V = spans.last().p.last()
-    val zones = spans.sumOf { it.zones }
+    val zones = spans.sumOf { it.zones } + tiles.size
     val length = spans.sumOf { it.length.toDouble() }.toFloat()
 
     /** Points along it about 8 cm apart, to see what it would run into. */
-    val rough: List<V> = spans.flatMap { s -> val k = max(1, (0.08f / s.step).toInt()); s.p.indices.filter { it % k == 0 || it == s.p.lastIndex }.map { s.p[it] } }
+    val rough: List<V> = spans.flatMap { s -> val k = max(1, (0.08f / s.step).toInt()); s.p.indices.filter { it % k == 0 || it == s.p.lastIndex }.map { s.p[it] } } + air
     val bends get() = turn != 0f || name.startsWith("slalom") || name.startsWith("lane") || name.startsWith("down_slalom")
 }
 
@@ -159,6 +168,68 @@ internal object Kit {
     }
 
     val names get() = ways.keys
+
+    /** The far side for a marble whose middle comes down at slope [m] through ([midX], [midZ]): along its fall at first, then out level. */
+    private fun catch(midX: Float, midZ: Float, m: Float): Way {
+        // The marble's middle comes to (midX, midZ); it touches the slope square to it, a little behind and under that.
+        val c = 1 / sqrt(1 + m * m)
+        val x = midX - MARBLE * m * c
+        val z = midZ - MARBLE * c
+        val length = max(0.42f, 0.34f * m + 0.10f)
+        // The bend comes on gently at the start and goes off gently at the end.
+        return { t, o ->
+            o[0] = x + length * t; o[1] = 0f; o[3] = 0f
+            val k = 1 - t
+            o[2] = z - m * length * (0.5f - (k * k * k - 0.5f * k * k * k * k))
+        }
+    }
+
+    /**
+     * A leap made for a marble that leaves the ramp at [speed] and is to be in the air for [seconds]: the gap is as wide and the far
+     * side as low as that takes. [ramp] is the length of the run-up.
+     */
+    fun leap(speed: Float, seconds: Float, ramp: Float): Piece {
+        val fall = 0.5f * GRAVITY * seconds * seconds
+        val gap = speed * seconds
+        val m = GRAVITY * seconds / speed
+        val air = (1..6).map { val t = seconds * it / 7; V(ramp + speed * t, 0f, -RAMP_DROP + MARBLE - 0.5f * GRAVITY * t * t) }
+        return Piece("leap", false, listOf(straight(ramp, RAMP_DROP), catch(ramp + gap, -RAMP_DROP + MARBLE - fall - 0.002f, m)), 0f, emptyList(), air)
+    }
+
+    /**
+     * A row of tiles for a marble that leaves the ramp at [speed]: it comes down on the first after hops[0] seconds, on the next after
+     * hops[1], and so on, and after the last hop on the far side. Each tile lies a little lower than the one before and gives back
+     * only part of the marble's fall, as a sprung bar does, so nothing but gravity is needed. Null if a hop would take more.
+     */
+    fun tiles(speed: Float, hops: List<Float>, ramp: Float, notes: List<Int?> = emptyList()): Piece? {
+        var x = ramp
+        var z = -RAMP_DROP
+        var up = 0f
+        val tiles = ArrayList<Tile>()
+        val air = ArrayList<V>()
+        for (i in hops.indices) {
+            val t = hops[i]
+            for (k in 1..3) { val s = t * k / 4; air.add(V(x + speed * s, 0f, z + MARBLE + up * s - 0.5f * GRAVITY * s * s)) }
+            x += speed * t
+            z += up * t - 0.5f * GRAVITY * t * t
+            val down = GRAVITY * t - up
+            if (i == hops.lastIndex) return Piece("tiles", false, listOf(straight(ramp, RAMP_DROP), catch(x, z + MARBLE - 0.002f, down / speed)), 0f, tiles, air)
+            val next = hops[i + 1]
+            val lower = 0.022f + 0.16f * next
+            up = 0.5f * GRAVITY * next - lower / next
+            if (up < 0.05f) up = 0.05f
+            if (up > 0.82f * down) return null
+            // Where the note is not known ahead the bars step down in size, as they lie on a marimba.
+            val low = notes.getOrNull(i)?.let { ((76 - it) / 28f).coerceIn(0f, 1f) } ?: (0.75f - 0.5f * i / hops.size)
+            tiles.add(Tile(V(x, 0f, z), up, low))
+        }
+        return null
+    }
+
+    /** A run-up by itself. */
+    fun ramp(length: Float): (Float, FloatArray) -> Unit = straight(length, RAMP_DROP)
+
+    const val RAMP_DROP = 0.02f
 }
 
 /** Corners per ring of the drawn body. */
@@ -226,9 +297,36 @@ internal class Body(piece: Piece) {
                 for (n in intArrayOf(a, b, a + m, b, b + m, a + m)) f.add(n.toShort())
             }
             zone += s.zones
+            // The tiles lie between the first span and the second.
+            if (s === piece.spans.first()) for (tile in piece.tiles) { bar(tile, zone + 0.5f, v, f); zone++ }
         }
         corners = v.toFloatArray()
         faces = f.toShortArray()
+    }
+
+    /** A bar across the way. Its edges are given the places in the section that the edges of a wall have, so that they shine alike. */
+    private fun bar(tile: Tile, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>) {
+        val x = 0.034f + 0.018f * tile.low
+        val y = 0.075f + 0.075f * tile.low
+        val z = 0.026f
+        val aside = V(0f, 0.05f * (tile.low - 0.5f), 0f)
+        fun face(n: V, a: V, b: V) {
+            val base = v.size / FLOATS
+            for (k in 0..3) {
+                val s = if (k == 0 || k == 3) -1f else 1f
+                val r = if (k < 2) -1f else 1f
+                val c = V(n.x + a.x * s + b.x * r, n.y + a.y * s + b.y * r, n.z + a.z * s + b.z * r)
+                val w = tile.at + aside + V(c.x * x, c.y * y, (c.z - 1) * z / 2)
+                for (q in floatArrayOf(w.x, w.y, w.z, 1f, 0f, 0f, 0f, 1f, 0f, c.y * WALL, RIM + (c.z - 1) * 0.015f, n.x, n.y, n.z, zone)) v.add(q)
+            }
+            for (k in intArrayOf(0, 1, 2, 0, 2, 3)) f.add((base + k).toShort())
+        }
+        face(V(0f, 0f, 1f), V(1f, 0f, 0f), V(0f, 1f, 0f))
+        face(V(0f, 0f, -1f), V(0f, 1f, 0f), V(1f, 0f, 0f))
+        face(V(1f, 0f, 0f), V(0f, 1f, 0f), V(0f, 0f, 1f))
+        face(V(-1f, 0f, 0f), V(0f, 0f, 1f), V(0f, 1f, 0f))
+        face(V(0f, 1f, 0f), V(0f, 0f, 1f), V(1f, 0f, 0f))
+        face(V(0f, -1f, 0f), V(1f, 0f, 0f), V(0f, 0f, 1f))
     }
 
     companion object { const val FLOATS = 15 }

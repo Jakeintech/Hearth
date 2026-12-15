@@ -107,3 +107,107 @@ class LumenRunTest {
         }
     }
 }
+
+class LumenCueTest {
+    private fun run(seed: Int, cues: List<Cue>, period: Float, beats: Double): Run {
+        val r = Run(seed)
+        var tries = 0
+        while ((r.placed.lastOrNull()?.beat ?: 0.0) < beats) {
+            r.keep = r.placed.size - 8
+            r.lay(Run.Ask(0.6f, calm = false, big = false, period = period, cues = cues))
+            assertTrue("seed $seed is stuck", ++tries < 900)
+        }
+        return r
+    }
+
+    private fun count(kind: Cue.Kind, what: (Run, Cue) -> Boolean): Int {
+        var met = 0
+        for (seed in 1..8) for (period in listOf(0.40f, 0.5f, 0.66f)) {
+            val cues = (1..5).map { Cue(it * 24.0, kind) }
+            val r = run(seed, cues, period, 130.0)
+            met += cues.count { what(r, it) }
+        }
+        return met
+    }
+
+    @Test fun aLeap_leavesOnABeat_andComesDownOnItsCue() {
+        val met = count(Cue.Kind.Leap) { r, cue -> r.placed.any { p -> p.piece.name == "leap" && p.strikes.size == 2 && abs(p.strikes[1].beat - cue.beat) < 1e-6 } }
+        assertTrue("$met of 120 leaps", met >= 90)
+    }
+
+    @Test fun theFirstTile_isStruckOnTheCue_andTheRestInTime() {
+        val met = count(Cue.Kind.Tiles) { r, cue ->
+            r.placed.any { p ->
+                p.piece.name == "tiles" && p.piece.tiles.size >= 3 && abs(p.strikes[1].beat - cue.beat) < 1e-6 &&
+                    p.strikes.size == p.piece.tiles.size + 2 && p.strikes.all { abs(it.beat * 2 - Math.rint(it.beat * 2)) < 1e-6 && abs(r.clock(it.beat) - it.time) < 1e-6 }
+            }
+        }
+        assertTrue("$met of 120 rows of tiles", met >= 90)
+    }
+
+    @Test fun aDip_beginsOnItsCue() {
+        val met = count(Cue.Kind.Dip) { r, cue -> r.placed.any { p -> abs(p.beat - cue.beat) < 1e-6 && -p.piece.end.z > 0.2f } }
+        assertTrue("$met of 120 dips", met >= 85)
+    }
+
+    @Test fun onATile_theMarbleNeverGainsHeightItDidNotHave() {
+        val p = Kit.tiles(1.6f, listOf(0.2f, 0.2f, 0.1f, 0.1f, 0.2f), 0.3f)!!
+        assertEquals(4, p.tiles.size)
+        for ((a, b) in p.tiles.zipWithNext()) assertTrue(b.at.z < a.at.z)
+        for (t in p.tiles) assertTrue("${t.up}", t.up * t.up / (2 * 9.81f) < 0.07f)
+    }
+}
+
+class LumenDirectorTest {
+    private fun song(): List<tv.hearth.launcher.now.Lyric> {
+        val verse = { n: Int -> listOf("line one of verse $n", "line two of verse $n", "another thing in $n", "the end of verse $n") }
+        val chorus = listOf("this is the big chorus", "everybody sings along", "here it comes again", "over and over we go")
+        var t = 10_000L
+        fun say(words: List<String>) = words.map { tv.hearth.launcher.now.Lyric(t, it).also { t += 3_000 } }
+        return say(verse(1)) + say(chorus) + say(verse(2)) + say(chorus).also { t += 20_000 } + say(verse(3)) + say(chorus)
+    }
+
+    @Test fun repeatedLines_giveAwayTheChorus_andALongGapTheReturn() {
+        val at = Shape.of(song()).map { it.at }
+        assertTrue("$at", at.containsAll(listOf(22_000L, 46_000L)) && at.any { it == 78_000L })
+        assertTrue("$at", at.none { it == 10_000L || it == 34_000L })
+    }
+
+    @Test fun aChorus_isMetWithALeapOrADip_onItsBeat() {
+        val d = Director(Shape.of(song()), null)
+        // At 12 s, two beats a second: the chorus at 22 s is twenty beats off.
+        val cues = d.cues(100.0, 12_000, 500.0)
+        assertTrue(cues.any { it.beat == 120.0 && it.kind != Cue.Kind.Tiles })
+        assertTrue(cues.zipWithNext().all { (a, b) -> b.beat - a.beat >= 12 })
+        assertTrue(cues.any { it.kind == Cue.Kind.Tiles })
+    }
+
+    @Test fun askedAgainALittleLater_itKeepsToTheSamePlan() {
+        val d = Director(Shape.of(song()), null)
+        val a = d.cues(100.0, 12_000, 500.0).map { it.beat to it.kind }
+        val b = d.cues(103.0, 13_500, 500.0).map { it.beat to it.kind }
+        assertTrue("$a $b", b.take(2) == a.filter { it.first >= 103 }.take(2))
+    }
+
+    @Test fun knowingNothing_itStillStagesSomething() {
+        assertTrue(Director(emptyList(), null).cues(0.0, -1, 500.0).size >= 2)
+    }
+
+    @Test fun aScore_remembersTheNotes_andWhereTheSoundOpensUp() {
+        val s = Score(120)
+        for (i in 0 until 1200) s.write(i * 100L, 60 + i / 100, 0.8f, if (i in 600..900) 2.4f else 1.1f)
+        val file = java.io.File.createTempFile("song", ".score")
+        s.save(file)
+        val back = Score.load(file)!!
+        assertEquals(62, back.note(25_000))
+        assertTrue("${back.moments().map { it.at }}", back.moments().any { abs(it.at - 60_000) < 1_500 })
+        assertTrue(back.known > 0.99f)
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        assertEquals(null, Score.load(file))
+    }
+
+    @Test fun aDeepNote_hasALongerBar() {
+        val p = Kit.tiles(1.6f, listOf(0.2f, 0.2f, 0.2f), 0.3f, listOf(50, 74))!!
+        assertTrue(p.tiles[0].low > p.tiles[1].low + 0.5f)
+    }
+}

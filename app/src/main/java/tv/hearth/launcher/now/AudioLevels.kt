@@ -68,7 +68,13 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
     @Volatile private var parts = PartFinder()
     private var follower: Thread? = null
     @Volatile private var following = false
+    private val melody = Melody()
     internal val grid: BeatGrid? get() = clock.grid
+    internal val tune: Tune? get() = melody.tune
+
+    /** How full the sound is, for writing down the shape of a song. */
+    @Volatile internal var fullness = 0f
+        private set
     internal val feel: Feel get() = parts.feel
 
     /** Starts or stops following the beat. It reads the sound about a hundred times a second, so only while it is used. */
@@ -76,6 +82,9 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         following = on
         if (on) listenForBeats()
     }
+
+    /** Whether the notes are wanted as well as the beat; they cost a little more to hear. */
+    @Volatile internal var hearsNotes = false
 
     /** A new song: forget the last one's tempo and loudness. */
     fun newSong() {
@@ -103,6 +112,8 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
                 val envelope = ear.hear(wave, Math.pow(10.0, loud.mPeak.coerceIn(-9600, 0) / 2000.0).toFloat())
                 if (lastAt == 0.0 || at - lastAt > 0.5) due = at else {
                     parts.push(ear.fullness, (at - lastAt).toFloat())
+                    fullness += (ear.fullness - fullness) * 0.05f
+                    if (hearsNotes) melody.hear(wave, Math.pow(10.0, loud.mPeak.coerceIn(-9600, 0) / 2000.0).toFloat(), (at - lastAt).toFloat())
                     // The clock wants even steps: read the envelope off the line between this capture and the last.
                     while (due <= at) {
                         val part = ((due - lastAt) / (at - lastAt)).toFloat().coerceIn(0f, 1f)
@@ -384,6 +395,11 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
     internal val grid: BeatGrid? get() = levels?.takeIf { it.live }?.grid?.let { BeatGrid(it.at + OUTPUT_LAG_MILLIS / 1000.0, it.period, it.sure) }
 
     internal val feel: Feel get() = levels?.takeIf { it.live }?.feel ?: Feel()
+
+    /** The leading note, if one can be made out. */
+    internal val tune: Tune? get() = levels?.takeIf { it.live }?.tune
+    internal val fullness: Float get() = levels?.takeIf { it.live }?.fullness ?: 0f
+    internal fun hearNotes(on: Boolean) { levels?.hearsNotes = on }
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */
     fun band(fraction: Float): Float? {

@@ -3,13 +3,13 @@
 const vec2 STRIP = vec2(0.098, 0.025);
 const float PER_ZONE = 5.6;     // zones to a metre
 const float RING = 512.0;
-uniform sampler2D uZones;
+uniform highp sampler2D uZones;
 
-vec3 led(float zone) {
+mediump vec3 led(highp float zone) {
     // Colours meet over a fifth of a zone, not over a whole one.
-    float z = zone - 0.5;
-    float f = floor(z);
-    float m = smoothstep(0.40, 0.60, z - f);
+    highp float z = zone - 0.5;
+    highp float f = floor(z);
+    highp float m = clamp((z - f) * 5.0 - 2.0, 0.0, 1.0);
     return texture(uZones, vec2((f + 0.5 + m) / RING, 0.5)).rgb;
 }
 
@@ -20,9 +20,11 @@ vec2 pass(vec2 q, vec3 d, vec2 c) {
     return vec2(length(o - d.yz * h), h);
 }
 
-// Each channel reaches full on its own, as an LED seen by a camera does.
-vec3 shown(vec3 c) {
-    c = c * 0.68;
-    c = min(c, vec3(1.0)) - 0.10 * clamp(c - 0.8, 0.0, 0.2) / 0.2 * step(c, vec3(1.0));
-    return pow(max(c, 0.0), vec3(1.0 / 2.2));
+// To the screen: the brighter the light the more slowly it climbs, all three channels together, so that a bright block keeps its colour
+// and its shape; only the very brightest runs a little towards white.
+mediump vec3 shown(mediump vec3 c) {
+    mediump float m = max(c.r, max(c.g, c.b)) + 0.001;
+    mediump float to = m / (m + 0.62) * 1.12;
+    c = c * (to / m) + 0.10 * max(to - 0.80, 0.0) * 2.0;
+    return sqrt(min(c, vec3(1.0)));
 }
