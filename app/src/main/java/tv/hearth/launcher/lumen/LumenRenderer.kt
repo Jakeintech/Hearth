@@ -14,6 +14,16 @@ import javax.microedition.khronos.opengles.GL10
 internal class Scene {
     var eye = V(0f, 0f, 0f)
     var look = V(1f, 0f, 0f)
+    var up = V(0f, 0f, 1f)
+
+    /** Beams of light in the room: where each stands (2) and how it leans (2), and its linear light; and that of the rings round the wall. */
+    val beams = FloatArray(BEAMS * 4)
+    val beamLight = FloatArray(BEAMS * 3)
+    val ring = FloatArray(3)
+
+    /** Sparks: place, light and size of each. */
+    val sparks = FloatArray(SPARKS * 7)
+    var sparkCount = 0
     /** Half the height of the view over its distance, and how far the middle of the picture is moved right (1 is the edge). */
     var wide = 0.32f
     var shift = 0f
@@ -32,6 +42,10 @@ internal class Scene {
     /** The song's cover, to go round the marble. */
     @Volatile var cover: android.graphics.Bitmap? = null
 
+    /** Pinball parts: which, where, as a matrix in the world by columns, and the zone whose light it has. */
+    class Standing(val kind: Part3.Kind, val place: FloatArray, val zone: Int)
+    var parts: List<Standing> = emptyList()
+
     /** The strongest lit blocks: where they are in the world, and their linear light. */
     val lamps = FloatArray(LAMPS * 3)
     val glows = FloatArray(LAMPS * 3)
@@ -39,7 +53,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val LAMPS = 12 }
+    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 110; const val LAMPS = 8 }
 }
 
 /**
@@ -79,6 +93,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         meshes.clear()
+        shapes.clear()
         places.clear()
         body = program("body.vert", "body.frag")
         ball = program("marble.vert", "marble.frag")
@@ -87,6 +102,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         blur = program("screen.vert", "blur.frag")
         bloom = program("screen.vert", "bloom.frag")
         rod = program("rod.vert", "rod.frag")
+        spark = program("spark.vert", "spark.frag")
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
         corners = ids[0]
@@ -105,6 +121,17 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBufferData(GL_ARRAY_BUFFER, rodData.capacity() * 4, null, GL_DYNAMIC_DRAW)
         var at = 0
         for ((i, n) in intArrayOf(3, 3, 2, 1).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, 36, at * 4); at += n }
+        glGenVertexArrays(1, ids, 0)
+        sparkArray = ids[0]
+        glBindVertexArray(sparkArray)
+        glGenBuffers(1, ids, 0)
+        sparkBuffer = ids[0]
+        glBindBuffer(GL_ARRAY_BUFFER, sparkBuffer)
+        glBufferData(GL_ARRAY_BUFFER, sparkData.capacity() * 4, null, GL_DYNAMIC_DRAW)
+        glEnableVertexAttribArray(0)
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 28, 0)
+        glEnableVertexAttribArray(1)
+        glVertexAttribPointer(1, 4, GL_FLOAT, false, 28, 12)
         glBindVertexArray(0)
         glGenTextures(1, ids, 0)
         zoneTexture = ids[0]
@@ -125,9 +152,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         w = width
         h = height
-        behind = target(width / 3, height / 3)
-        glareA = target(width / 5, height / 5)
-        glareB = target(width / 5, height / 5)
+        behind = target(width / 4, height / 4)
+        glareA = target(width / 6, height / 6)
+        glareB = target(width / 6, height / 6)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -146,7 +173,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         val view = FloatArray(16)
         val see = FloatArray(16)
         val all = FloatArray(16)
-        Matrix.setLookAtM(view, 0, 0f, 0f, 0f, s.look.x - s.eye.x, s.look.y - s.eye.y, s.look.z - s.eye.z, 0f, 0f, 1f)
+        Matrix.setLookAtM(view, 0, 0f, 0f, 0f, s.look.x - s.eye.x, s.look.y - s.eye.y, s.look.z - s.eye.z, s.up.x, s.up.y, s.up.z)
         val near = 0.04f
         val up = near * s.wide
         val across = up * w / h
@@ -171,6 +198,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform3f(place(room, "uFoot"), s.eye.x.mod(grid), s.eye.y.mod(grid), s.eye.z - s.floor)
         glUniform2f(place(room, "uMiddle"), s.middle.x - s.eye.x, s.middle.y - s.eye.y)
         light(room)
+        for (i in 0 until Scene.BEAMS) { beams[i * 4] = s.beams[i * 4] - s.eye.x; beams[i * 4 + 1] = s.beams[i * 4 + 1] - s.eye.y; beams[i * 4 + 2] = s.beams[i * 4 + 2]; beams[i * 4 + 3] = s.beams[i * 4 + 3] }
+        glUniform4fv(place(room, "uBeam"), Scene.BEAMS, beams, 0)
+        glUniform3fv(place(room, "uBeamLight"), Scene.BEAMS, s.beamLight, 0)
+        glUniform3f(place(room, "uRing"), s.ring[0], s.ring[1], s.ring[2])
         glBindVertexArray(corners)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
@@ -178,6 +209,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glViewport(0, 0, glareA.w, glareA.h)
         glClear(GL_COLOR_BUFFER_BIT)
         acrylic(all, reach = 6f, LIT_ONES)
+        parts(true)
         glDisable(GL_BLEND)
         glUseProgram(blur)
         glBindVertexArray(corners)
@@ -210,18 +242,20 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         // Blocks away from the marble are drawn solid, nearest first, so that nothing hidden is worked out; those it runs in let it
         // show through their walls.
         acrylic(all, reach = 9f, SOLID)
+        parts(false)
         marble(all)
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         rods(all)
         acrylic(all, reach = 9f, GLASSY)
+        sparks(all)
 
         glDisable(GL_DEPTH_TEST)
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
-        glUniform1f(place(bloom, "uMuch"), 0.75f * (1 - s.dim))
+        glUniform1f(place(bloom, "uMuch"), 0.50f * (1 - s.dim))
         glUniform1f(place(bloom, "uDim"), s.dim)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -244,6 +278,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     }
 
     private val lamps = FloatArray(Scene.LAMPS * 3)
+    private val beams = FloatArray(Scene.BEAMS * 4)
 
     private fun light(program: Int) {
         glUniform3fv(place(program, "uLamp"), Scene.LAMPS, lamps, 0)
@@ -259,7 +294,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         light(body)
         glEnable(GL_CULL_FACE)
         if (which == SOLID) glDisable(GL_BLEND) else { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) }
-        glUniform1f(place(body, "uSolid"), if (which == GLASSY) 0.46f else 1f)
+        glUniform1f(place(body, "uSolid"), if (which == GLASSY) 0.70f else 1f)
         val eye = scene.eye
         for (p in if (which == SOLID) order.asReversed() else order) {
             if (p.second > reach) continue
@@ -295,6 +330,52 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var sorted: List<Pair<Placed, Float>> = emptyList()
     private var sortedFor: List<Placed>? = null
     private var sortedEye: V? = null
+
+    private var spark = 0
+    private var sparkArray = 0
+    private var sparkBuffer = 0
+    private val sparkData = floats(Scene.SPARKS * 7)
+
+    private fun sparks(view: FloatArray) {
+        val n = scene.sparkCount
+        if (n == 0) return
+        sparkData.clear()
+        for (i in 0 until n) {
+            sparkData.put(scene.sparks[i * 7] - scene.eye.x).put(scene.sparks[i * 7 + 1] - scene.eye.y).put(scene.sparks[i * 7 + 2] - scene.eye.z)
+            for (j in 3..6) sparkData.put(scene.sparks[i * 7 + j])
+        }
+        sparkData.flip()
+        glBindBuffer(GL_ARRAY_BUFFER, sparkBuffer)
+        glBufferSubData(GL_ARRAY_BUFFER, 0, n * 28, sparkData)
+        glUseProgram(spark)
+        glUniformMatrix4fv(place(spark, "uView"), 1, false, view, 0)
+        glUniform1f(place(spark, "uPixels"), h / scene.wide)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glBindVertexArray(sparkArray)
+        glDrawArrays(GL_POINTS, 0, n)
+    }
+
+    private val shapes = HashMap<Part3.Kind, Mesh>()
+
+    /** Pinball parts, with everything set as the track before them left it. */
+    private fun parts(lit: Boolean) {
+        glUseProgram(body)
+        glDisable(GL_BLEND)
+        glUniform1f(place(body, "uSolid"), 1f)
+        val eye = scene.eye
+        for (p in scene.parts) {
+            if (lit && scene.zones[p.zone % Scene.RING * 4 + 3] < 0.5f) continue
+            // Riding along, nothing is to slap the lens.
+            if (V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length < (if (p.kind == Part3.Kind.Hoop) 0.12f else 0.32f)) continue
+            val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
+            p.place.copyInto(model)
+            model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z
+            glUniformMatrix4fv(place(body, "uPlace"), 1, false, model, 0)
+            glUniform1f(place(body, "uZone"), (p.zone % Scene.RING).toFloat())
+            glBindVertexArray(m.array)
+            glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
+        }
+    }
 
     private fun marble(view: FloatArray) {
         val s = scene
@@ -357,20 +438,24 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
 
     private fun mesh(piece: Piece) = meshes.getOrPut(piece) {
         val b = piece.body ?: Body(piece); piece.body = null
+        upload(b.corners, b.faces)
+    }
+
+    private fun upload(corners: FloatArray, faces: ShortArray): Mesh {
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
         val array = ids[0]
         glBindVertexArray(array)
         glGenBuffers(2, ids, 0)
         glBindBuffer(GL_ARRAY_BUFFER, ids[0])
-        glBufferData(GL_ARRAY_BUFFER, b.corners.size * 4, floats(b.corners.size).apply { put(b.corners); flip() }, GL_STATIC_DRAW)
+        glBufferData(GL_ARRAY_BUFFER, corners.size * 4, floats(corners.size).apply { put(corners); flip() }, GL_STATIC_DRAW)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ids[1])
-        val f = ByteBuffer.allocateDirect(b.faces.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer().apply { put(b.faces); flip() }
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, b.faces.size * 2, f, GL_STATIC_DRAW)
+        val f = ByteBuffer.allocateDirect(faces.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer().apply { put(faces); flip() }
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, faces.size * 2, f, GL_STATIC_DRAW)
         var at = 0
         for ((i, n) in intArrayOf(3, 3, 3, 2, 3, 1).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, Body.FLOATS * 4, at * 4); at += n }
         glBindVertexArray(0)
-        Mesh(array, b.faces.size, ids)
+        return Mesh(array, faces.size, ids)
     }
 
     private fun target(w: Int, h: Int): Target {
@@ -409,6 +494,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glAttachShader(id, shader(GL_FRAGMENT_SHADER, fragment))
         val names = when (vertex) {
             "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone")
+            "spark.vert" -> listOf("aAt", "aLight")
             "rod.vert" -> listOf("aFoot", "aHead", "aCorner", "aZone")
             else -> listOf("aCorner")
         }

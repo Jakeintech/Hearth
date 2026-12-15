@@ -321,11 +321,11 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionCenter))
         await { rule.onNodeWithText("Sing") }
         assertEquals(true, model.showsLyrics)
-        // Down steps how early the words show (0.5 s by default), and past the last step it switches them off.
+        // Down steps how early the words show (on time by default), and past the last step it switches them off.
         press(listOf(Key.DirectionDown))
-        assertEquals(750, model.lyricsLead)
+        assertEquals(250, model.lyricsLead)
         assertEquals(true, model.showsLyrics)
-        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        press(List(4) { Key.DirectionDown })
         assertEquals(1500, model.lyricsLead)
         press(listOf(Key.DirectionDown))
         await { rule.onNodeWithText("Lyrics are off") }

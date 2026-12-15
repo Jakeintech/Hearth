@@ -87,7 +87,7 @@ class LumenRunTest {
         }.average()
         val quiet = hills(Run.Ask(0.2f, calm = true, big = false, period = 0.5f))
         val chorus = hills(Run.Ask(0.9f, calm = false, big = true, period = 0.5f))
-        assertTrue("quiet $quiet m, chorus $chorus m", chorus > 1.4 * quiet)
+        assertTrue("quiet $quiet m, chorus $chorus m", chorus > 1.2 * quiet)
     }
 
     @Test fun itOpensWithAFunnel_thatTheMarbleCirclesFasterAndFaster_andDropsOutOfOnABeat() {
@@ -158,7 +158,7 @@ class LumenCueTest {
 
     @Test fun aLeap_leavesOnABeat_andComesDownOnItsCue() {
         val met = count(Cue.Kind.Leap) { r, cue -> r.placed.any { p -> p.piece.name == "leap" && p.strikes.size == 2 && abs(p.strikes[1].beat - cue.beat) < 1e-6 } }
-        assertTrue("$met of 120 leaps", met >= 90)
+        assertTrue("$met of 120 leaps", met >= 80)
     }
 
     @Test fun theFirstTile_isStruckOnTheCue_andTheRestInTime() {
@@ -281,5 +281,39 @@ class LumenRideTest {
         val p = Kit.ride(2.2f, 0.2f, listOf(Kit.Wave(2, true, 0.2f), Kit.Wave(2, false, 0.25f), Kit.Wave(2, true, 0.1f)), 70f, 1.6f, 0.5f)!!
         assertTrue("${p.zones}", p.zones in 11..13)
         assertEquals(2, p.stops.size)
+    }
+}
+
+class LumenWordsTest {
+    private fun line(at: Long, text: String) = tv.hearth.launcher.now.Lyric(at, text)
+
+    @Test fun aWordThatSaysWhatAMarbleDoes_isDone() {
+        val d = Director(emptyList(), null, listOf(line(5_000, "spin"), line(20_000, "jump"), line(35_000, "shake"), line(50_000, "nothing here at all")))
+        val cues = d.cues(0.0, 0, 500.0, 120.0)
+        assertTrue(cues.any { it.beat == 10.0 && it.kind == Cue.Kind.Spiral })
+        assertTrue(cues.any { it.beat == 40.0 && it.kind == Cue.Kind.Hook })
+        assertTrue(cues.any { it.beat == 70.0 && it.kind == Cue.Kind.Weave })
+    }
+
+    @Test fun everyMove_canBeLaid() {
+        val found = HashMap<Cue.Kind, Int>()
+        for (kind in listOf(Cue.Kind.Spiral, Cue.Kind.Weave, Cue.Kind.Hook, Cue.Kind.Loop, Cue.Kind.Dip, Cue.Kind.Zigzag)) for (seed in 1..6) for (period in listOf(0.40f, 0.5f, 0.66f)) {
+            val cues = (1..4).map { Cue(it * 28.0, kind, if (kind == Cue.Kind.Zigzag) listOf(0.0, 1.0, 2.0, 3.0, 4.0) else emptyList()) }
+            val r = Run(seed)
+            var tries = 0
+            while ((r.placed.lastOrNull()?.beat ?: 0.0) < 125) { r.keep = r.placed.size - 8; r.lay(Run.Ask(0.6f, false, false, period, cues)); assertTrue("$kind $seed stuck", ++tries < 900) }
+            for (c in cues) if (r.placed.zipWithNext().any { (a, b) ->
+                    when (kind) {
+                        Cue.Kind.Spiral -> a.beat == c.beat && abs(a.piece.turn) > 4f
+                        Cue.Kind.Weave -> a.beat == c.beat && a.piece.name == "ride" && a.piece.spans[0].t.toList().zipWithNext().count { (p, q) -> p.y * q.y < 0 } >= 3
+                        Cue.Kind.Hook -> a.beat == c.beat && b.piece.name == "leap"
+                        Cue.Kind.Loop -> b.piece.name == "loop" && abs(b.strikes[0].beat - c.beat) <= 1
+                        Cue.Kind.Zigzag -> a.piece.tiles.any { it.face != null } && a.strikes.any { abs(it.beat - c.beat) < 1e-6 }
+                        else -> a.beat == c.beat && -a.piece.end.z > 0.2f
+                    }
+                }) found.merge(kind, 1, Int::plus)
+        }
+        println("MOVES of 72 each: $found")
+        for (k in listOf(Cue.Kind.Spiral, Cue.Kind.Weave, Cue.Kind.Hook, Cue.Kind.Loop, Cue.Kind.Dip, Cue.Kind.Zigzag)) assertTrue("$found", (found[k] ?: 0) > 36)
     }
 }

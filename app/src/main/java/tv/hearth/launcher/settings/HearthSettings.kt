@@ -23,8 +23,8 @@ class HearthSettings(private val context: Context) {
 
     /** How early the words are shown, in milliseconds: sets the lyrics against the sound for this TV. */
     var lyricsLead: Int
-        get() = prefs.getInt("lyricsLead", 500)
-        set(value) = prefs.edit().putInt("lyricsLead", value).apply()
+        get() = prefs.getInt("lyricsEarly", 0)
+        set(value) = prefs.edit().putInt("lyricsEarly", value).apply()
 
     /** Whether the song's artist and title may be sent to LRCLIB to fetch its lyrics. Off until chosen. */
     var lyrics: Boolean

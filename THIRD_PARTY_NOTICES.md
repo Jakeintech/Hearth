@@ -29,6 +29,11 @@ SOFTWARE.
 
 SIL Open Font License 1.1. Full text in `licenses/Inter-OFL.txt`.
 
+## Lilita One
+
+Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One". SIL Open Font License 1.1.
+Full text in `licenses/LilitaOne-OFL.txt`. Used for the words in the Lumen background.
+
 ## Sounds
 
 `app/src/main/assets/sounds/` (`scroll.wav`, `select.wav`, `back.wav`) were generated with

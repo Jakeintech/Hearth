@@ -112,6 +112,14 @@ internal class Shades(private val families: List<Pair<Float, Float>>, val bold: 
         return Tone((hue + 7f * within).mod(360f), saturation, (0.52f + 0.05f * within + 0.06f * lively).coerceIn(0.4f, 0.66f))
     }
 
+    /** Two colours to set against each other: the first family, and the one furthest from it round the wheel, or its opposite if there is only the one. */
+    fun side(which: Int): Tone {
+        val (hue, saturation) = families[0]
+        if (which == 0) return Tone(hue, saturation, 0.55f)
+        val far = families.drop(1).maxByOrNull { hueGap(it.first, hue) }?.takeIf { hueGap(it.first, hue) > 40f } ?: ((hue + 165f).mod(360f) to saturation)
+        return Tone(far.first, far.second, 0.55f)
+    }
+
     val hues get() = families.map { it.first }
 
     /** The hues that have some colour to them. */

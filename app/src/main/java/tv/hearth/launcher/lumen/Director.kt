@@ -129,20 +129,32 @@ internal class Sung(val words: List<String>, val starts: List<Long>)
  * The start of a chorus always gets one of the big ones. It knows the song from its lyrics and from having heard it before; where it knows nothing it keeps
  * to the sixteen beats most music is built in.
  */
-internal class Director(private val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList(), groove: Float = 0.45f) {
+internal class Director(val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList(), groove: Float = 0.45f) {
     /** Beats from one thing to the next: the more there is to dance to, the more happens. */
     private val stride = if (groove > 0.6f) 8 else if (groove > 0.25f) 12 else 16
     private val gentle = groove < 0.25f
     private val sung: List<Sung>
+    private val told = ArrayList<Pair<Long, Cue.Kind>>()
 
     init {
         val out = ArrayList<Sung>()
         var free = Long.MIN_VALUE
+        // Words that say what a marble does, wherever they are sung, and not too often.
+        var last = -20_000L
+        for ((i, l) in lines.withIndex()) {
+            val words = l.text.split(' ').filter { it.isNotBlank() }
+            for ((w, t) in words.zip(wordStarts(words, l.atMillis, lines.getOrNull(i + 1)?.atMillis))) {
+                val move = MOVES[w.lowercase().filter { it.isLetter() }] ?: continue
+                if (t - last < 9_000 || moments.any { abs(it.at - t) < 7_000 }) continue
+                told.add(t to move)
+                last = t
+            }
+        }
         for ((i, l) in lines.withIndex()) {
             val words = l.text.split(' ').map { w -> w.filter { it.isLetterOrDigit() || it == '\'' } }.filter { it.isNotEmpty() }
             if (words.size < 2) continue
             val starts = wordStarts(words, l.atMillis, lines.getOrNull(i + 1)?.atMillis)
-            if (l.atMillis < free || moments.any { l.atMillis > it.at - 4_500 && l.atMillis < it.at + 5_500 || it.at > l.atMillis && it.at < starts.last() + 4_500 }) continue
+            if (l.atMillis < free || moments.any { l.atMillis > it.at - 4_500 && l.atMillis < it.at + 5_500 || it.at > l.atMillis && it.at < starts.last() + 4_500 } || told.any { it.first > l.atMillis - 5_500 && it.first < starts.last() + 4_000 }) continue
             out.add(Sung(words, starts))
             free = starts.last() + 3_800
         }
@@ -163,15 +175,24 @@ internal class Director(private val moments: List<Moment>, private val score: Sc
             for ((i, m) in moments.withIndex()) {
                 val at = Math.rint(on(m.at))
                 if (at < beat - 8 || at > beat + reach) continue
-                add(Cue(at, if (i % 2 == 0) Cue.Kind.Dip else Cue.Kind.Leap, note = note), 9.0)
+                add(Cue(at, if (i % 2 == 0) Cue.Kind.Loop else Cue.Kind.Hook, note = note), 9.0)
+            }
+            for ((t, kind) in told) {
+                val at = Math.rint(on(t))
+                if (at >= beat - 8 && at <= beat + reach) add(Cue(at, kind, if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH).take(5) else emptyList(), note = note), 8.0)
             }
             for (s in sung) {
                 val first = on(s.starts[0])
                 if (first < beat - 8 || first > beat + reach) continue
-                // The words after the first are only guessed at, so they are sung on the nearest half beat.
-                val hits = s.starts.map { if (it == s.starts[0]) 0.0 else Math.rint(on(it) * 2) / 2 - first }
-                val keep = hits.indices.filter { it == 0 || hits[it] > hits[it - 1] + 0.2 && hits[it] > 0.2 }
-                add(Cue(first, Cue.Kind.Tiles, keep.map { hits[it] }, keep.map { s.words[it] }, note), hits.last() + 3)
+                // The words after the first are only guessed at, so they are sung on the nearest beat; those that fall together are one phrase, if a short one.
+                val least = if (period < 420) 2.0 else 1.0
+                val hits = ArrayList<Double>()
+                val words = ArrayList<String>()
+                for ((w, t) in s.words.zip(s.starts)) {
+                    val at = if (hits.isEmpty()) 0.0 else Math.rint(on(t)) - first
+                    if (hits.isNotEmpty() && (at < hits.last() + least - 0.3 || words.last().length < 3)) { if (words.last().length + w.length < 10) words[words.lastIndex] += " $w" } else { hits.add(at); words.add(w) }
+                }
+                add(Cue(first, Cue.Kind.Tiles, hits, words, note), hits.last() + 3)
             }
         }
         // Between those, something every [stride] beats or so, kept to the same beats of the song however often this is asked.
@@ -180,9 +201,9 @@ internal class Director(private val moments: List<Moment>, private val score: Sc
         while (phase + k * stride <= beat + reach) {
             val at = phase + k * stride + 4
             val n = k.toLong()
-            val kind = when (n.mod(4L)) { 0L, 2L -> Cue.Kind.Tiles; 1L -> if (gentle) Cue.Kind.Leap else Cue.Kind.Dip; else -> Cue.Kind.Leap }
-            val hits = if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
-            val long = if (kind == Cue.Kind.Dip) 7.0 else (hits.lastOrNull() ?: 0.0) + 3
+            val kind = when (n.mod(8L).toInt()) { 0, 4 -> Cue.Kind.Zigzag; 2, 6 -> Cue.Kind.Tiles; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 5 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
+            val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
+            val long = if (hits.isNotEmpty()) hits.last() + 3 else 7.0
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
             k++
         }
@@ -190,6 +211,21 @@ internal class Director(private val moments: List<Moment>, private val score: Sc
     }
 
     private companion object {
+        private fun all(words: String, kind: Cue.Kind) = words.split(' ').map { it to kind }
+
+        /** Angled blocks are struck on the main beats, one after another. */
+        val BACK_AND_FORTH = listOf(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+
+        /** What the marble does on a word. */
+        val MOVES = (
+            all("down drop dropped dropping fall falls falling fell dive low deep under slide", Cue.Kind.Dip) +
+                all("over roll rolling rollin loop world circle circles back again upside", Cue.Kind.Loop) +
+                all("round around spin spinning turn turning twirl dizzy whirl merry", Cue.Kind.Spiral) +
+                all("shake shaking twist twisting wiggle sway swaying swing swinging dance dancing move moving groove side hips snake", Cue.Kind.Weave) +
+                all("jump jumping fly flying high higher up sky leap launch free", Cue.Kind.Hook) +
+                all("bounce bouncing hit hitting knock kick kicking beat clap stomp stomping bang slam rock pop left right", Cue.Kind.Zigzag)
+            ).toMap()
+
         /** When the tiles of a row are struck, in beats from the first. */
         val RHYTHMS = listOf(
             listOf(0.0, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0), listOf(0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0),

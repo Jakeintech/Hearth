@@ -105,6 +105,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     }, "track").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = true; start() }
 
     private var time = 0f
+    private var frame = 0.033f
     private var clock = 0.0
     private val litAt = FloatArray(Scene.RING) { -1f }
     private val litZone = IntArray(Scene.RING) { -1 }
@@ -131,6 +132,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private var knock = 0f
     private var knockSpeed = 0f
     private var flash = 0f
+    private val claps = FloatArray(2)
     private var clapped = 0.0
     private var wall = 1f
     private val floor = Follow(2.2f)
@@ -141,7 +143,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private val lights = HashMap<Tone, FloatArray>()
 
     fun update(scene: Scene, dt: Float) {
-        val now = SystemClock.uptimeMillis() / 1000.0
+        // What is worked out now is on the screen a frame and a half later.
+        frame += (dt - frame) * 0.05f
+        val now = SystemClock.uptimeMillis() / 1000.0 + min(0.09f, 1.5f * frame + 0.012f)
         val grid = pulse.grid
         val feel = pulse.feel
         // Wait for the first stretch of track.
@@ -152,7 +156,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val ms = hand.period * 1000
         val cues = director.cues(hand.beat, at, ms)
         // Close to a moment that is known to be big, the run builds for it whatever is sounding now.
-        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues, guess(hand.beat, at, ms), character.groove)
+        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues, guess(hand.beat, at, ms), character.groove, if (claps[0] > claps[1]) 1 else 0)
         val tune = pulse.tune
         if (playing && at >= 0) score?.write(at, tune?.takeIf { it.sure > 0.35f }?.midi, tune?.strength ?: 0f, pulse.fullness)
         if (!ready) return
@@ -161,12 +165,16 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val s: Sample
         val ahead: Sample
         val behind: Sample
+        val trail: Sample
+        val front: Sample
         val pieces: List<Placed>
         synchronized(run.lock) {
             clock = max(was, run.clock(hand.beat))
             s = run.at(clock)
             ahead = run.at(clock + 0.20)
             behind = run.at(clock - 0.10)
+            trail = run.at(clock - 0.17)
+            front = run.at(clock + 0.20)
             pieces = run.placed.subList(max(0, s.piece - 6), min(run.placed.size, s.piece + 9)).toList()
             run.keep = min(run.placed.size, s.piece + 4)
             run.forget(clock - 1.0)
@@ -181,6 +189,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         spin(s.spin, (clock - was).toFloat())
         val ball = knocked(s, now, dt)
         eye(scene, s, ahead, behind, pieces, feel.part, dt)
+        ride(scene, s, trail, front, pieces, dt)
+        stage(scene, feel.energy, feel.part, dt)
+        sparks(scene, ball, s, dt)
         light(scene, s, pieces, feel.energy, feel.part, dt)
         scene.ball = ball
         scene.cover = cover
@@ -188,6 +199,15 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         scene.ballLeft = s.left
         scene.ballZone = s.zone
         scene.pieces = pieces
+        scene.parts = pieces.flatMap { p ->
+            p.piece.parts.map { q ->
+                // One that goes with a leap belongs to the end of its ramp.
+                val zone = p.zone + if (q.zone < 0) p.piece.spans[0].zones - 1 else q.zone
+                val k = zone % Scene.RING
+                val age = if (zone < lastZone && litZone[k] == zone) time - litAt[k] else -1f
+                Scene.Standing(q.kind, FloatArray(16).also { q.place(p, age, it) }, zone)
+            }
+        }
         scene.dim = if (calm) 0.62f else 0f
     }
 
@@ -207,6 +227,10 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val clap = pulse.clap
         if (clap != null && clap.at > clapped && now >= clap.at) {
             clapped = clap.at
+            // Claps fall between the strong beats; which those are is told by where most claps have been.
+            val b = hand.beat - (now - clap.at) / hand.period
+            claps[0] *= 0.95f; claps[1] *= 0.95f
+            if (abs(b - Math.rint(b)) < 0.2) claps[Math.rint(b).toLong().mod(2L).toInt()] += clap.strength
             if (now - clap.at < 0.2) {
                 flash = 0.5f + 0.5f * clap.strength
                 if (!s.flying) { knockSpeed += wall * (0.24f + 0.20f * character.groove + 0.35f * clap.strength); wall = -wall }
@@ -264,11 +288,12 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val h = headTo.to(a, dt)
         fun among(vararg names: String) = at.piece.name in names || next.piece.name in names
         val words = at.piece.tiles.any { it.word != null } || next.piece.tiles.any { it.word != null }
+        val zigzag = at.piece.tiles.any { it.face != null } || next.piece.tiles.any { it.face != null }
         // Back for what is tall, and back a little with speed, which then shows as the track streaming by.
-        val stand = if (among("loop")) 2.0f else if (among("leap")) 1.65f else if (words) 1.75f else if (among("tiles")) 1.6f else if (at.piece.name in GRAND || next.piece.name in GRAND) 1.35f else 1f
+        val stand = if (among("loop")) 2.0f else if (among("leap")) 1.65f else if (words) 1.45f else if (zigzag) 1.9f else if (among("tiles")) 1.6f else if (at.piece.name in GRAND || next.piece.name in GRAND) 1.35f else 1f
         val k = far.to(stand * (if (part == Part.Chorus) 1.08f else if (part == Part.Quiet) 0.94f else 1f) + 0.12f * (s.speed - 1.7f), dt)
         val z = height.to(if (at.piece.name == "loop") (at.at.z + 0.16f) else s.at.z, dt)
-        val profile = aside.to(if (words) 1.15f else if (among("tiles", "loop")) 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
+        val profile = aside.to(if (words) 1.2f else if (zigzag) 0.15f else if (among("tiles", "loop")) 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
         // The eye is a little late: the marble runs ahead of it down a hill, and it catches up on the crest.
         val x = alongX.to(s.at.x, dt)
         val y = alongY.to(s.at.y, dt)
@@ -312,6 +337,119 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val rest = floor.to(low - 0.16f - s.at.z, dt)
         scene.floor = s.at.z + min(rest, low - 0.05f - s.at.z)
         matrix(scene.turn)
+    }
+
+    private var riding = false
+    private var shotPiece = -1
+    private var shots = 0
+    private val upX = Follow(0.07f)
+    private val upY = Follow(0.07f)
+    private val upZ = Follow(0.07f)
+
+    /**
+     * The other way of seeing it: from just behind the marble, down the track, through the gates and hoops and over the top of the loops with it. It cuts
+     * from one to the other as a piece begins, which is always on a beat, and stays for a couple of pieces. Words are always seen from the side, to be read.
+     */
+    private fun ride(scene: Scene, s: Sample, trail: Sample, front: Sample, pieces: List<Placed>, dt: Float) {
+        val up = trail.tangent.cross(trail.left)
+        val u = V(upX.to(up.x, dt), upY.to(up.y, dt), upZ.to(up.z, dt)).unit()
+        if (s.piece != shotPiece) {
+            shotPiece = s.piece
+            val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone } ?: return
+            val words = at.piece.tiles.any { it.word != null }
+            shots++
+            riding = !words && at.piece.funnel == null && when {
+                at.piece.name == "loop" || at.piece.parts.any { it.kind == Part3.Kind.Hoop } -> shots % 3 != 0
+                at.piece.name == "tiles" -> shots % 2 == 0
+                else -> (shots / 2) % 2 == 1
+            }
+        }
+        scene.up = V(0f, 0f, 1f)
+        if (!riding) return
+        scene.up = u
+        scene.eye = trail.at + u * 0.125f
+        scene.look = mix(s.at, front.at, 0.65f) + u * 0.03f
+        scene.wide = 0.52f + 0.04f * (s.speed - 1.7f)
+        scene.shift *= 0.6f
+    }
+
+    private val sweep = FloatArray(Scene.BEAMS)
+
+    /** The lights of the room: beams that stand round the run in two colours, side against side, swinging over on the beat and flaring on the kick. */
+    private fun stage(scene: Scene, energy: Float, part: Part, dt: Float) {
+        val since = (hand.beat - Math.floor(hand.beat)).toFloat()
+        val kick = exp(-since * hand.period.toFloat() / 0.18f)
+        // How far off the next big moment is, and how long ago the last one was, in beats. Before it the beams draw together and quicken; for the last beat
+        // the room goes dark; and then everything opens at once, the colours having changed sides.
+        val now = position()
+        val ms = hand.period.toFloat() * 1000
+        val moments = if (now >= 0) director.moments else emptyList()
+        val ahead = moments.firstOrNull { it.at > now }?.let { (it.at - now) / ms } ?: 99f
+        val past = moments.lastOrNull { it.at <= now }?.let { (now - it.at) / ms } ?: 99f
+        val build = if (ahead < 8f) 1 - ahead / 8f else 0f
+        val dark = if (ahead < 1f) 0.08f else 1f
+        val burst = exp(-past / 1.6f)
+        val swap = moments.count { it.at <= now }
+        val bar = Math.floor(hand.beat / 4).toLong()
+        val lively = when (part) { Part.Quiet -> 0.25f; Part.Normal -> 0.7f; Part.Chorus -> 1.25f }
+        val two = arrayOf(shades.side(0), shades.side(1)).map { t -> lights.getOrPut(t) { lightOf(t) } }
+        for (i in 0 until Scene.BEAMS) {
+            val half = if (i % 2 == 0) 1f else -1f
+            // Where each leans to changes with the bar; it swings over in the first beat and stands.
+            val open = half * 0.55f * sin(bar * 1.7f + i * 2.1f + (if (part == Part.Chorus) hand.beat.toFloat() * 0.8f else 0f))
+            val to = open * (1 - build) + 0.12f * build * sin(hand.beat.toFloat() * PI.toFloat() * (1 + (3 * build).toInt()) + i) + half * 0.5f * burst
+            sweep[i] += (to - sweep[i]) * (1 - exp(-dt / 0.14f))
+            val a = heading + half * (0.55f + 0.42f * (i / 2)) + 0.2f
+            scene.beams[i * 4] = scene.middle.x + 2.3f * cos(a)
+            scene.beams[i * 4 + 1] = scene.middle.y + 2.3f * sin(a)
+            scene.beams[i * 4 + 2] = sweep[i] * -sin(a)
+            scene.beams[i * 4 + 3] = sweep[i] * cos(a)
+            val c = two[(i + swap) % 2]
+            val on = if ((bar + i / 2) % 3 == 0L && part != Part.Chorus) 0.35f else 1f
+            val much = dark * (lively * on * (0.25f + 0.95f * kick * (0.5f + 0.5f * energy)) + 0.5f * build * kick + 1.8f * burst)
+            for (j in 0..2) scene.beamLight[i * 3 + j] = c[j] * much
+        }
+        val c = two[(Math.floor(hand.beat).toLong() % 2).toInt()]
+        for (j in 0..2) scene.ring[j] = c[j] * dark * (lively * (0.05f + 0.55f * kick) + 0.5f * build * kick + 1.2f * burst)
+    }
+
+    private class Spark(val at: V, val go: V, val colour: FloatArray, val born: Float, val life: Float, val size: Float)
+    private val flying = ArrayDeque<Spark>()
+    private val chance = java.util.Random(7)
+    private var sparked = -1
+    private var trailed = 0f
+
+    /** What flies off a block as it is struck, and the light the marble leaves in the air behind it. */
+    private fun sparks(scene: Scene, ball: V, s: Sample, dt: Float) {
+        val zone = s.zone.toInt()
+        val k = zone % Scene.RING
+        val c = if (litZone[k] == zone && scene.zones[k * 4 + 3] > 0.5f) floatArrayOf(scene.zones[k * 4], scene.zones[k * 4 + 1], scene.zones[k * 4 + 2]).also { v -> val m = max(v[0], max(v[1], v[2])).coerceAtLeast(0.01f); for (i in 0..2) v[i] = v[i] / m } else floatArrayOf(1f, 1f, 1f)
+        if (zone != sparked) {
+            sparked = zone
+            val n = if (s.flying) 16 else 7
+            repeat(n) {
+                val go = V(chance.nextGaussian().toFloat(), chance.nextGaussian().toFloat(), abs(chance.nextGaussian().toFloat()) + 0.6f) * 0.45f + s.tangent * (0.25f * s.speed)
+                flying.addLast(Spark(ball + V(0f, 0f, -0.05f), go, c, time, 0.25f + 0.35f * chance.nextFloat(), 0.008f + 0.006f * chance.nextFloat()))
+            }
+        }
+        trailed += dt
+        if (trailed > 0.016f) { trailed = 0f; flying.addLast(Spark(ball, V(0f, 0f, 0f), c, time, 0.42f, 0.040f)) }
+        while (flying.size > Scene.SPARKS || flying.isNotEmpty() && time - flying.first().born > 1f) flying.removeFirst()
+        var n = 0
+        for (f in flying) {
+            val age = time - f.born
+            if (age > f.life) continue
+            val still = f.go.x == 0f && f.go.y == 0f
+            val left = 1 - age / f.life
+            val p = if (still) f.at else f.at + f.go * age + V(0f, 0f, -1.6f * age * age)
+            val o = n * 7
+            scene.sparks[o] = p.x; scene.sparks[o + 1] = p.y; scene.sparks[o + 2] = p.z
+            val much = left * left * (if (still) (if (riding) 0f else 0.16f) else 1f)
+            for (j in 0..2) scene.sparks[o + 3 + j] = (if (still) f.colour[j] else 0.35f + 0.65f * f.colour[j]) * much
+            scene.sparks[o + 6] = if (still) f.size * (0.4f + 0.6f * left) else f.size
+            n++
+        }
+        scene.sparkCount = n
     }
 
     private val bright = FloatArray(256)
@@ -358,10 +496,10 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 val off = zone + 0.5f - s.zone
                 val voice = pulse.band(((zone * 0.618f) % 1f) * 0.8f)
                 var level = (1.3f * litLoud[k] * exp(-age / 0.35f) + 0.35f * exp(-age / 3f) + 0.75f) * (if (voice != null) 0.75f + 0.6f * voice else 1f)
-                level *= 1 + 0.6f * kick * exp(-abs(off) / 3.5f)
+                level *= 1 + (0.6f * kick + 0.9f * flash) * exp(-abs(off) / 2f)
                 // In a chorus waves of light run back through what has been played.
                 if (part == Part.Chorus) level += 0.5f * max(0f, sin(2 * PI.toFloat() * (zone / 9f + (hand.beat / 2).toFloat() % 1f))).pow(5) * (0.4f + 0.6f * energy)
-                val white = if (abs(off) < 1.2f) 1.6f * flash else 0f
+                val white = if (abs(off) < 1.2f) 0.35f * flash else 0f
                 level *= min(1f, age / 0.04f + 0.4f)
                 z[k * 4] = c[0] * level + white
                 z[k * 4 + 1] = c[1] * level + white
@@ -402,7 +540,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 16.0
         const val IDLE = 0.10f
-        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "ride", "loop")
+        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "loop")
     }
 }
 
@@ -438,11 +576,10 @@ private class LumenSurface(context: Context) : GLSurfaceView(context) {
     }
 }
 
-/** Draws words for the run's letters in the app's own typeface, as outlines. */
+/** Draws words for the run's letters in a round, heavy display face, as outlines. */
 private fun outlines(context: Context): (String) -> List<FloatArray> {
     val paint = android.graphics.Paint().apply {
-        typeface = androidx.core.content.res.ResourcesCompat.getFont(context, tv.hearth.launcher.R.font.inter)
-        fontVariationSettings = "'wght' 800"
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(context, tv.hearth.launcher.R.font.lilita_one)
         textSize = 100f
         letterSpacing = 0.04f
     }

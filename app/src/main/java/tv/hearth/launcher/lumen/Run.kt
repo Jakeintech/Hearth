@@ -44,8 +44,12 @@ internal class Cue(
     /** The note sounding on a beat, where that is known ahead. */
     val note: (Double) -> Int? = { null },
 ) {
-    /** A leap that comes down on the beat; a great fall that begins on it, with a loop to follow; or a row of tiles, the first struck on it. */
-    enum class Kind { Leap, Dip, Tiles }
+    /**
+     * A leap that comes down on the beat; a great fall that begins on it; that fall with a loop after it; or with its end turned up and off into the air, as
+     * the letter J; a spiral down; a weave from side to side; or a row of tiles, the first struck on it, or of angled blocks that
+     * throw it from one side to the other.
+     */
+    enum class Kind { Leap, Dip, Loop, Hook, Spiral, Weave, Tiles, Zigzag }
 }
 
 /** Where the marble is at one moment of its own clock, and everything about the track under it. */
@@ -80,7 +84,7 @@ internal class Run(private val seed: Int) {
     private val recent = ArrayDeque<String>()
 
     /** What the music asks for: [energy] 0 to 1, [calm] and [big] for the quiet parts and the choruses, [period] seconds to a beat. */
-    class Ask(val energy: Float, val calm: Boolean, val big: Boolean, val period: Float, val cues: List<Cue> = emptyList(), /** The note expected on a beat, if there is a fair guess. */ val note: (Double) -> Int? = { null }, /** How much the song begs to be danced to, 0 to 1. */ val groove: Float = 0.45f)
+    class Ask(val energy: Float, val calm: Boolean, val big: Boolean, val period: Float, val cues: List<Cue> = emptyList(), /** The note expected on a beat, if there is a fair guess. */ val note: (Double) -> Int? = { null }, /** How much the song begs to be danced to, 0 to 1. */ val groove: Float = 0.45f, /** 0 or 1: which of every two beats is the strong one. */ val strong: Int = 0)
 
     /** Every moment that has to fall on a beat, in order. */
     private val marks = ArrayList<Mark>()
@@ -100,8 +104,14 @@ internal class Run(private val seed: Int) {
         if (cue != null && until == 0 && stage(cue, ask, at, heading)) { opened(opening); return }
         // A loop follows a great fall, while the marble has the speed for it.
         if (looping) { looping = false; if (loop(ask, at, heading)) { opened(opening); return } }
+        if (hooking) {
+            hooking = false
+            val b = beat(ask)
+            val piece = Kit.leap(state.speed, runUp(ask) * b, airBeats(ask) * b, b)
+            if (piece != null && set(piece, listOf(runUp(ask).toDouble(), (runUp(ask) + airBeats(ask)).toDouble()), at, heading, ask)) { opened(opening); return }
+        }
         // Hills to the tune, one row after another. The last of them leaves the marble as fast as what comes next wants it.
-        val last = if (until == null || until > MOST) 1.75f else when (cue.kind) { Cue.Kind.Dip -> 1.1f; Cue.Kind.Leap -> 2.2f; Cue.Kind.Tiles -> 1.7f }
+        val last = if (until == null || until > MOST) 1.75f else when (cue.kind) { Cue.Kind.Dip, Cue.Kind.Loop, Cue.Kind.Hook -> 1.1f; Cue.Kind.Leap -> 2.2f; else -> 1.7f }
         if (stuck % 4 != 3 && (until == null || until > 0) && rides(min(MOST, until ?: MOST)).any { ride(ask, at, heading, it, last) }) { opened(opening); return }
         var best: Triple<Placed, Rolled, Int>? = null
         var bestCost = Float.MAX_VALUE
@@ -161,9 +171,11 @@ internal class Run(private val seed: Int) {
 
     /** The beat the piece for [cue] has to begin on: leaps and tiles want a run-up of a beat or so. */
     private fun begins(cue: Cue, ask: Ask) = when (cue.kind) {
-        Cue.Kind.Dip -> cue.beat
+        Cue.Kind.Dip, Cue.Kind.Hook, Cue.Kind.Spiral, Cue.Kind.Weave -> cue.beat
+        // The marble is to be at the top on the beat: the fall comes before, and the way up.
+        Cue.Kind.Loop -> cue.beat - max(1, kotlin.math.ceil(0.30f / beat(ask)).toInt()) - max(1, kotlin.math.ceil(0.22f / beat(ask)).toInt())
         Cue.Kind.Leap -> cue.beat - airBeats(ask) - runUp(ask)
-        Cue.Kind.Tiles -> Math.floor(cue.beat - first(ask) - 0.75 * runUp(ask))
+        Cue.Kind.Tiles, Cue.Kind.Zigzag -> Math.floor(cue.beat - first(ask) - 0.75 * runUp(ask))
     }
 
     /** How long a leap hangs, in whole beats: about a third of a second of the marble's time, which is more than half a second to the eye. */
@@ -179,6 +191,7 @@ internal class Run(private val seed: Int) {
     private fun rides(most: Int) = if (most > 4) listOf(most, most / 2, 2) else if (most > 2) listOf(most, 2) else listOf(most)
 
     private var looping = false
+    private var hooking = false
 
     /** The funnel and the chute under it. */
     private fun open(ask: Ask) {
@@ -208,7 +221,7 @@ internal class Run(private val seed: Int) {
 
     private fun loop(ask: Ask, at: V, heading: Float): Boolean {
         for (v in floatArrayOf(1f, 0.97f)) {
-            val piece = Kit.loop(state.speed * v, beat(ask), if (beat(ask) >= 0.17f) 0.5f else 1f) ?: return false
+            val piece = Kit.loop(state.speed * v, beat(ask), 1f) ?: return false
             for (turned in booleanArrayOf(false)) {
                 val here = Placed(piece, at, heading, zones, phrase)
                 if (turned || !clear(here)) continue
@@ -222,12 +235,55 @@ internal class Run(private val seed: Int) {
         return false
     }
 
+    /** Round and down, a turn and more, with nothing but the way down under it. */
+    private fun spiral(ask: Ask, at: V, heading: Float): Boolean {
+        val b = beat(ask)
+        val each = max(1, (0.45f / b).roundToInt())
+        for (n in intArrayOf(4, 3)) for (turn in if (random.nextBoolean()) floatArrayOf(400f, -400f, 330f, -330f, 270f, -270f) else floatArrayOf(-400f, 400f, -330f, 330f, -270f, 270f)) {
+            val piece = Kit.ride(state.speed, b, List(n) { Kit.Wave(each, false, 0.20f) }, turn, 2.4f, cut(b)) ?: continue
+            if (!clearOfItself(piece)) continue
+            if (put(piece, each * n, at, heading, List(n - 1) { (it + 1.0) * each })) return true
+        }
+        return false
+    }
+
+    /** From side to side, a swing to a beat or two, up the walls of the bends. */
+    private fun weave(ask: Ask, at: V, heading: Float): Boolean {
+        val b = beat(ask)
+        val each = max(1, (0.30f / b).roundToInt())
+        for (swings in intArrayOf(6, 4)) for (swing in floatArrayOf(0.62f, -0.62f, 0.45f, -0.45f)) {
+            val long = each * swings
+            val piece = Kit.ride(state.speed, b, listOf(Kit.Wave(long / 2, false, 0.16f), Kit.Wave(long - long / 2, false, 0f)), 0f, 1.9f, cut(b), swing = swing, swings = swings) ?: continue
+            if (put(piece, long, at, heading, listOf((long / 2).toDouble()))) return true
+        }
+        return false
+    }
+
+    private fun clearOfItself(p: Piece): Boolean {
+        val q = p.spans[0].p
+        val near = (0.9f / p.spans[0].step).toInt()
+        for (i in q.indices step 6) for (j in i + near until q.size step 6) if (abs(q[i].z - q[j].z) < 0.30f && hypot(q[i].x - q[j].x, q[i].y - q[j].y) < 0.34f) return false
+        return true
+    }
+
+    private fun put(piece: Piece, long: Int, at: V, heading: Float, stops: List<Double>): Boolean {
+        val here = Placed(piece, at, heading, zones, phrase)
+        if (!clear(here)) return false
+        val rolled = roll(here, placed.size, state) ?: return false
+        if (rolled.strikes.size != stops.size) return false
+        commit(here, rolled, long, rolled.strikes.mapIndexed { i, t -> Mark(beats + stops[i], t) })
+        return true
+    }
+
+    /** How long a block is, in beats: one, or two where beats come quickly. */
+    private fun cut(beat: Float) = if (beat >= 0.19f) 1f else 2f
+
     /** A great fall, as deep as it goes in a beat or two, that leaves the marble fast enough for a loop. */
     private fun plunge(ask: Ask, at: V, heading: Float): Boolean {
         val b = beat(ask)
         val least = max(1, kotlin.math.ceil(0.30f / b).toInt())
         for (fast in floatArrayOf(3.3f, 3.0f, 2.7f, 2.4f)) for (n in least..least + 2) for (degrees in floatArrayOf(0f, 40f, -40f)) {
-            val piece = Kit.ride(state.speed, b, listOf(Kit.Wave(n, false, 0f)), degrees, fast, if (b >= 0.17f) 0.5f else 1f) ?: continue
+            val piece = Kit.ride(state.speed, b, listOf(Kit.Wave(n, false, 0f)), degrees, fast, cut(b)) ?: continue
             if (-piece.end.z < 0.22f) continue
             val here = Placed(piece, at, heading, zones, phrase)
             if (!clear(here)) continue
@@ -244,15 +300,18 @@ internal class Run(private val seed: Int) {
      */
     private fun ride(ask: Ask, at: V, heading: Float, room: Int, last: Float): Boolean {
         val beat = beat(ask)
-        // Half a hill in about a third of a second of the marble's time.
-        val unit = if (beat >= 0.23f) 1 else if (beat >= 0.115f) 2 else 4
-        val cut = if (beat >= 0.17f) 0.5f else 1f
-        if (room < unit) return false
-        // Long hills among the short ones, for the big falls; all of them are long where the music is big.
+        // Half a hill takes two beats, so that hollows and crests fall on the strong ones; one or four where the beat is very slow or quick. Where the music
+        // is big some are twice as long.
+        val unit = if (beat >= 0.36f) 1 else if (beat >= 0.13f) 2 else 4
+        val cut = cut(beat)
         val longs = ArrayList<Int>()
         var rest = room
-        while (rest >= unit) { val two = rest >= 2 * unit && unit * beat < 0.36f && random.nextFloat() < (if (ask.big) 0.75f else if (ask.calm) 0.5f else 0.25f + 0.4f * ask.groove); longs.add(if (two) 2 * unit else unit); rest -= longs.last() }
-        longs[0] += rest
+        if (unit > 1 && (beats.toLong() + ask.strong).mod(2L) == 1L && rest > unit) { longs.add(1); rest-- }
+        while (rest >= unit) { longs.add(unit); rest -= unit }
+        if (longs.isEmpty()) return false
+        // An odd beat left over goes to the last, and one at the start is joined to the wave after it.
+        longs[longs.lastIndex] += rest
+        if (longs.size > 1 && longs[0] == 1 && unit > 1) { longs.removeAt(0); longs[0]++ }
         val n = longs.size
         val expect = (0..(room / cut).toInt()).map { ask.note(beats + it * cut) }
         val heard = expect.filterNotNull()
@@ -271,7 +330,7 @@ internal class Run(private val seed: Int) {
             waves.add(Kit.Wave(long, up, if (up) least + (most - least) * k else max(least + (most - least) * k, if (ask.calm) 0.05f else 0.20f)))
             up = !up
         }
-        val tunnel = random.nextFloat() < 0.35f + 0.4f * ask.groove
+        val tunnel = random.nextFloat() < 0.14f
         var best: Pair<Placed, Rolled>? = null
         var bestCost = Float.MAX_VALUE
         val turns = listOf(0f, 60f, -60f, 100f, -100f, 150f, -150f).shuffled(random)
@@ -296,7 +355,17 @@ internal class Run(private val seed: Int) {
     /** Builds the piece for a cue from the speed the marble has. False if there is no room for it, or it would not work. */
     private fun stage(cue: Cue, ask: Ask, at: V, heading: Float): Boolean {
         val b = beat(ask)
-        if (cue.kind == Cue.Kind.Dip) return plunge(ask, at, heading)
+        when (cue.kind) {
+            Cue.Kind.Dip, Cue.Kind.Loop, Cue.Kind.Hook -> {
+                if (!plunge(ask, at, heading)) return false
+                looping = looping && cue.kind == Cue.Kind.Loop
+                hooking = cue.kind == Cue.Kind.Hook
+                return true
+            }
+            Cue.Kind.Spiral -> return spiral(ask, at, heading)
+            Cue.Kind.Weave -> return weave(ask, at, heading)
+            else -> {}
+        }
         if (cue.kind == Cue.Kind.Leap) {
             val up = runUp(ask)
             val air = airBeats(ask)
@@ -308,7 +377,7 @@ internal class Run(private val seed: Int) {
         val hits = arrayListOf(0.0)
         val words = ArrayList<String?>().apply { add(cue.words.getOrNull(0)) }
         for (i in 1 until cue.hits.size) {
-            while ((cue.hits[i] - hits.last()) * b > 0.46f && hits.size < 10) { hits.add(hits.last() + if (cue.hits[i] - hits.last() > 1.5) 1.0 else (cue.hits[i] - hits.last()) / 2); words.add(null) }
+            while ((cue.hits[i] - hits.last()) * b > 0.60f && hits.size < 10) { hits.add(hits.last() + if (cue.hits[i] - hits.last() > 1.5) 1.0 else (cue.hits[i] - hits.last()) / 2); words.add(null) }
             if ((cue.hits[i] - hits.last()) * b < 0.125f || hits.size >= 10) continue
             hits.add(cue.hits[i]); words.add(cue.words.getOrNull(i))
         }
@@ -317,7 +386,7 @@ internal class Run(private val seed: Int) {
             val hops = ArrayList<Float>().apply { add((drop * b).toFloat()); hits.zipWithNext { p, q -> add(((q - p) * b).toFloat()) }; add((over * b).toFloat()) }
             val down = cue.beat + hits.last() + over
             val left = (kotlin.math.ceil(down - 1e-6) - down).let { if (it < 1e-6) 1.0 else it }
-            val piece = Kit.tiles(state.speed, (off * b).toFloat(), hops, (left * b).toFloat(), b, hits.map { cue.note(cue.beat + it) }, words)
+            val piece = Kit.tiles(state.speed, (off * b).toFloat(), hops, (left * b).toFloat(), b, hits.map { cue.note(cue.beat + it) }, words, if (cue.kind == Cue.Kind.Zigzag) 0.80f else 0f)
             val marks = listOf(off) + hits.map { cue.beat + it - beats } + (down - beats)
             if (piece != null && set(piece, marks, at, heading, ask)) return true
             // No room for so long a row: a shorter one.
@@ -437,9 +506,10 @@ internal class Run(private val seed: Int) {
                     val to = p.piece.tiles.getOrNull(tile)
                     val fall = vel + V(0f, 0f, -GRAVITY * DT)
                     val next = pos + (vel + fall) * (DT / 2)
-                    if (to != null && fall.z < 0 && next.z - MARBLE <= to.at.z && abs(next.x - to.at.x) < 0.045f) {
+                    if (to != null && fall.z < 0 && next.z - MARBLE <= to.at.z && hypot(next.x - to.at.x, next.y - to.at.y) < 0.05f) {
                         // Struck: the bar gives back part of the fall, and the marble goes on along its way.
-                        vel = V(fall.x, fall.y, to.up)
+                        val flat = hypot(fall.x, fall.y)
+                        vel = if (to.face == null) V(fall.x, fall.y, to.up) else V(to.on.x * flat, to.on.y * flat, to.up)
                         pos = V(next.x, next.y, to.at.z + MARBLE)
                         tile++
                         zone0++
