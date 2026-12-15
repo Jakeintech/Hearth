@@ -77,18 +77,27 @@ code that reads one. To take it away:
 
 **The full-screen player** has tabs along the top; Up reaches them and Left and Right choose:
 
-- **Now Playing:** the artwork large, the song, bars that move, how far in, and glass controls.
-  OK pauses, left and right skip.
-- **Lyrics:** the words line by line, the one being sung large and the rest dimmed. Only if turned on
-  (below) and found.
+- **Now Playing:** the artwork large, the song's name on the colour of its cover, bars rising from the
+  foot of the screen, how far in, and glass controls. OK pauses, left and right skip.
+- **Lyrics:** the line being sung, large at the top, each word lighting as it is sung, the next two
+  small and close beneath. Only if turned on (below) and found.
 - **Up Next:** the songs after this one, where the app shares its queue. OK plays the highlighted one.
   Apps that share no queue have no such tab.
-- **Backgrounds:** a strip to choose the moving picture behind the player: *Colours* (the artwork's own,
-  drifting), *Earth* (the bundled photographs, drifting closer), *Waves*, *Spectrum* or *Still*. The
+- **Backgrounds:** a strip to choose the moving picture behind the player: *Colours* (a mesh of the
+  artwork's own colours with light drifting over it), *Earth* (the bundled photographs, drifting closer),
+  *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other) or *Still*. The
   choice is kept.
 
-The moving bars are drawn to the song's beat, not measured: Android gives a launcher no way to hear
-what another app plays.
+**Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the
+lyrics are. To make them follow the real sound (each band of the spectrum, a lift on every kick, a fall
+in quiet parts), install with:
+
+    scripts/install.sh <serial> --audio-reactive
+
+Android files "listen to what the TV is playing" under its **microphone** permission, so this grants
+`RECORD_AUDIO`. Hearth does not open the microphone: it asks for the output mix (`Visualizer` on session 0),
+turns it into a few dozen loudness numbers, draws them and keeps nothing. Some apps mark their audio as
+not capturable, and then the bars stay flat. `scripts/uninstall.sh` revokes it again.
 
 ### Lyrics
 
@@ -145,10 +154,12 @@ settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They
 | `INTERNET` | Fetch posters' and album art's pictures, over https, from the addresses the apps gave |
 | `REQUEST_DELETE_PACKAGES` | Let "Uninstall" open the system's own confirmation |
 | `INTERNET`, for lyrics (optional, off by default) | Ask lrclib.net for a song's timed words |
+| `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` (optional, off until `--audio-reactive`) | Measure the sound going out, for bars that follow the music; the microphone is not opened |
 | Notification access (optional) | See what is playing. Android is asked to send no notifications |
 | Accessibility service (optional) | Act on the Home key and on one spare button you name |
 
-- Turn posters off and leave lyrics off, and Hearth uses no network at all.
+- Turn posters off and leave lyrics off, and Hearth uses no network at all. Without `--audio-reactive` it has no
+  audio access at all.
 - The network is used in two files: `shelf/PosterImages.kt` and `now/Lyrics.kt`. No analytics, ads, updater, web server or
   ADB client.
 - The accessibility service is handed the remote's key presses, as any such service is. It reads nothing
@@ -178,6 +189,8 @@ Hearth asks for the posters permission the first time it opens. For the Home but
 
 Parts are adapted from [Aerial](https://github.com/pengchujin/aerial-tv) (MIT):
 [notices](THIRD_PARTY_NOTICES.md). Photographs: [NASA](docs/CREDITS.md). Type: [Inter](https://rsms.me/inter/).
+The light layers behind the player (`app/src/main/res/drawable-nodpi/fx_*.jpg`: ribbon, ring, orb, shaft) were
+generated with an image model for this project.
 
 ## Support
 

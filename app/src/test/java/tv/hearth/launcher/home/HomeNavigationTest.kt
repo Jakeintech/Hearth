@@ -327,9 +327,9 @@ class HomeNavigationTest {
         await { rule.onNodeWithText("Lyrics") }
         assertEquals(true, "artist_name=A+band" in lyricsAsked.first() && "track_name=A+song" in lyricsAsked.first())
         press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
-        await { rule.onNodeWithText("Sing along") }
+        await { rule.onNodeWithText("Sing") }
         back()
-        rule.onNodeWithText("Sing along").assertDoesNotExist()
+        rule.onNodeWithText("Sing").assertDoesNotExist()
     }
 
     @Test fun onThePlayingApp_upGoesStraightToThePlayer() {

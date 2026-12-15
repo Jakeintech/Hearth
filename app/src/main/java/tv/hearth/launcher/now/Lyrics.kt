@@ -26,6 +26,19 @@ fun parseLrc(text: String): List<Lyric> = text.lineSequence().flatMap { raw ->
 fun lineAt(lines: List<Lyric>, position: Long): Int = lines.indexOfLast { it.atMillis <= position }
 
 /**
+ * When each word of a line is sung, spread over the line by length: the first at [startMillis], the last
+ * a little before [endMillis] (or four seconds in, where the next line is far off or unknown).
+ */
+fun wordStarts(words: List<String>, startMillis: Long, endMillis: Long?): List<Long> {
+    if (words.isEmpty()) return emptyList()
+    val span = ((endMillis ?: (startMillis + 4_000)) - startMillis).coerceIn(600, 6_000) * 0.85
+    val weights = words.map { it.length + 1 }
+    val total = weights.sum().toDouble()
+    var before = 0
+    return weights.map { w -> (startMillis + span * before / total).toLong().also { before += w } }
+}
+
+/**
  * Timed lyrics from LRCLIB (lrclib.net), a free, open database. The only thing sent is the song's
  * artist, title and length. [fetch] returns the body at a https address, or null; blocking.
  */

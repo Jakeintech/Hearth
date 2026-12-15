@@ -11,6 +11,9 @@
     <!-- Posters: what apps publish for the home screen, and the pictures at the addresses they give. -->
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only for the bars to follow the music: it reads the sound going out, never the microphone. Off until the install script is run with the audio-reactive option, which grants it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <queries>
         <intent>

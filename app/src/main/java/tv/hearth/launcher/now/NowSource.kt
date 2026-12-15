@@ -65,6 +65,14 @@ class NowSource(private val context: Context, private val onChange: (NowPlaying?
 
     private fun describe(controller: MediaController, session: Session): NowPlaying {
         val metadata = controller.metadata!!
+        // Developer aid: `adb shell setprop log.tag.HearthNow DEBUG` shows what an app's session gives.
+        if (android.util.Log.isLoggable("HearthNow", android.util.Log.DEBUG)) {
+            val shown = metadata.keySet().sorted().joinToString("; ") { key ->
+                "$key=" + (metadata.getText(key)?.toString()?.take(60) ?: metadata.getLong(key).takeIf { it != 0L } ?: if (metadata.getBitmap(key) != null) "<bitmap>" else "?")
+            }
+            android.util.Log.d("HearthNow", "${controller.packageName} metadata: $shown")
+            android.util.Log.d("HearthNow", "${controller.packageName} extras: ${controller.extras?.keySet()} queue=${controller.queue?.size} actions=${controller.playbackState?.actions}")
+        }
         val state = controller.playbackState
         val app = runCatching {
             context.packageManager.run { getApplicationLabel(getApplicationInfo(controller.packageName, 0)).toString() }

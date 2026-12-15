@@ -25,7 +25,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
@@ -51,6 +56,7 @@ enum class PlayerStyle(val id: String, @StringRes val label: Int) {
     Earth("earth", R.string.style_earth),
     Waves("waves", R.string.style_waves),
     Spectrum("spectrum", R.string.style_spectrum),
+    Orbs("orbs", R.string.style_orbs),
     Still("still", R.string.style_still);
 
     companion object {
@@ -73,27 +79,35 @@ internal fun rememberTicker(active: Boolean, every: Long = 40): State<Long> {
     return time
 }
 
-private val Bar = listOf(Color(0xFF8EA2FF), Color(0xFFFF8FD0), Color(0xFFFFB56B))
-private val Ribbon = listOf(Color(0xFFFFE6C4), Color(0xFFFF9FD2), Color(0xFFA5B5FF))
 
 /**
- * Bars that rise and fall with the song's beat, tallest in the middle. They are drawn, not
- * measured: Android gives a launcher no way to hear what another app plays.
+ * Bars that rise and fall with the music: bass in the middle, treble to the sides, each jumping on the beat
+ * and sinking in quiet passages. Where the sound cannot be measured they are drawn to a made-up rhythm,
+ * as high as the lyrics say the song is lively.
  */
 @Composable
-fun Bars(seed: Int, playing: Boolean, modifier: Modifier = Modifier, count: Int = 48) {
-    val time = rememberTicker(playing, 50)
+fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = Modifier, count: Int = 48, pulse: Pulse = Pulse.Drawn) {
+    val time = rememberTicker(playing, if (pulse.live) 33 else 50)
     Box(
         modifier.drawBehind {
             val t = time.value / 1000f
             val gap = size.width / count
             val width = gap * 0.62f
-            val brush = Brush.horizontalGradient(Bar, 0f, size.width)
+            val brush = Brush.horizontalGradient(colours.trio, 0f, size.width)
+            val lively = pulse.energy()
+            val beat = pulse.beat()
             for (i in 0 until count) {
                 val away = (i - (count - 1) / 2f) / (count * 0.27f)
-                val envelope = exp(-away * away)
-                val beat = if (playing) 0.3f + 0.7f * abs(sin(t * (1.4f + ((i * 7 + seed).mod(5)) * 0.37f) + i * 0.9f)) else 0.22f
-                val h = (size.height * (0.1f + 0.9f * envelope * beat)).coerceAtLeast(width)
+                val measured = pulse.band(abs(i - (count - 1) / 2f) / (count / 2f))
+                val level = if (measured != null) {
+                    // Measured: the band's own loudness, lifted by the beat, nearly flat when silent.
+                    (measured * (1f + 0.35f * beat)).coerceIn(0f, 1f)
+                } else {
+                    val envelope = exp(-away * away)
+                    val wobble = if (playing) 0.3f + 0.7f * abs(sin(t * (1.4f + ((i * 7 + seed).mod(5)) * 0.37f) + i * 0.9f)) else 0.22f
+                    envelope * wobble * lively
+                }
+                val h = (size.height * (0.06f + 0.94f * level)).coerceAtLeast(width)
                 drawRoundRect(
                     brush, Offset(i * gap + (gap - width) / 2, size.height - h), Size(width, h),
                     CornerRadius(width / 2), alpha = 0.92f,
@@ -103,24 +117,40 @@ fun Bars(seed: Int, playing: Boolean, modifier: Modifier = Modifier, count: Int 
     )
 }
 
-/** The frosted look: the artwork shrunk to a few pixels and stretched back, a tint and a lit rim. */
-internal fun Modifier.frosted(frost: BitmapShader?, corner: Dp, lit: Boolean = false, tint: Color = Color(0x4D000000)): Modifier {
-    val matrix = Matrix()
-    return drawBehind {
-        val radius = CornerRadius(if (corner == Dp.Infinity) min(size.width, size.height) / 2 else corner.toPx())
-        if (frost != null) {
-            matrix.setScale(size.width / FROST, size.height / FROST)
-            frost.setLocalMatrix(matrix)
-            drawRoundRect(ShaderBrush(frost), cornerRadius = radius)
-        } else {
-            drawRoundRect(Color(0xFF2A2A2E), cornerRadius = radius)
-        }
-        drawRoundRect(if (lit) Color(0x40FFFFFF) else tint, cornerRadius = radius)
-        drawRoundRect(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.85f else 0.45f), Color.White.copy(alpha = 0.08f))),
-            cornerRadius = radius, style = Stroke(1.dp.toPx()),
-        )
-    }
+/**
+ * Liquid glass: nearly clear, a little lighter at the top and darker at the foot, tinted by [tint] (a
+ * colour of the cover), with a bright rim that fades round the edge as light would, and a soft glow
+ * where it catches. What is behind shows through, so the glass changes with the song; [shade] darkens
+ * the body for the places where the picture behind is busy.
+ */
+internal fun Modifier.liquidGlass(corner: Dp, tint: Color, lit: Boolean = false, shade: Float = 0.16f): Modifier = drawBehind {
+    val radius = CornerRadius(if (corner == Dp.Infinity) min(size.width, size.height) / 2 else corner.toPx())
+    // A dark body so colour passes through it undiluted, then the cover colour, then a faint lift at the top.
+    drawRoundRect(Color.Black.copy(alpha = shade), cornerRadius = radius)
+    drawRoundRect(tint.copy(alpha = if (lit) 0.30f else 0.14f), cornerRadius = radius)
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.16f else 0.07f), Color.Transparent)),
+        cornerRadius = radius,
+    )
+    // Inner shadow along the foot.
+    drawRoundRect(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f)), cornerRadius = radius)
+    // The light comes from the upper left: a soft bloom there, a faint one back at the foot right.
+    drawRoundRect(
+        Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (lit) 0.30f else 0.16f), Color.Transparent),
+            center = Offset(size.width * 0.12f, 0f), radius = size.width * 0.5f,
+        ),
+        cornerRadius = radius,
+    )
+    // The edge is lit unevenly, brightest at the upper left, as an edge catching a light does.
+    drawRoundRect(
+        Brush.sweepGradient(
+            0f to Color.White.copy(alpha = 0.11f), 0.125f to Color.White.copy(alpha = 0.06f), 0.375f to Color.White.copy(alpha = 0.18f),
+            0.625f to Color.White.copy(alpha = 0.55f), 0.875f to Color.White.copy(alpha = 0.16f), 1f to Color.White.copy(alpha = 0.11f),
+            center = Offset(size.width / 2, size.height / 2),
+        ),
+        cornerRadius = radius, style = Stroke(1.2.dp.toPx()),
+    )
 }
 
 /**
@@ -135,9 +165,10 @@ fun PlayerBackground(
     seed: Int,
     playing: Boolean,
     animated: Boolean,
+    colours: NowColours,
     modifier: Modifier = Modifier,
+    pulse: Pulse = Pulse.Drawn,
 ) {
-    val field = remember(art) { art?.frost() }
     Box(modifier.fillMaxSize()) {
         if (style == PlayerStyle.Earth && photo != null) {
             val zoom = if (animated) {
@@ -154,50 +185,219 @@ fun PlayerBackground(
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0x59000000)) })
             return@Box
         }
-        if (field == null) {
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF2A2A2E)) })
-        } else if (style == PlayerStyle.Still) {
-            Image(field.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            // Two copies of the field drifting against each other read as slow, flowing colour.
-            val transition = rememberInfiniteTransition(label = "drift")
-            val a = if (animated) transition.animateFloat(-1f, 1f, infiniteRepeatable(tween(46_000, easing = LinearEasing), RepeatMode.Reverse), label = "a").value else 0f
-            val b = if (animated) transition.animateFloat(1f, -1f, infiniteRepeatable(tween(61_000, easing = LinearEasing), RepeatMode.Reverse), label = "b").value else 0f
-            Image(
-                field.asImageBitmap(), null,
-                Modifier.fillMaxSize().graphicsLayer { scaleX = 1.7f; scaleY = 1.7f; translationX = a * size.width * 0.2f; translationY = b * size.height * 0.12f },
-                contentScale = ContentScale.Crop,
-            )
-            Image(
-                field.asImageBitmap(), null,
-                Modifier.fillMaxSize().graphicsLayer { scaleX = -1.9f; scaleY = 1.9f; translationX = b * size.width * 0.18f; translationY = a * size.height * 0.15f; alpha = 0.55f },
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0x66000000)) })
+        Mesh(colours, animated && style != PlayerStyle.Still, pulse)
+        if (style != PlayerStyle.Still) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
         when (style) {
-            PlayerStyle.Waves -> Waves(seed, playing && animated, animated)
+            PlayerStyle.Waves -> Waves(seed, playing && animated, animated, colours, pulse)
             PlayerStyle.Spectrum -> Bars(
-                seed, playing && animated,
+                seed, playing && animated, colours,
                 Modifier.fillMaxSize().graphicsLayer { translationY = size.height * 0.1f; scaleY = 0.55f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) },
-                count = 64,
+                count = 64, pulse = pulse,
             )
+            PlayerStyle.Orbs -> Orbs(seed, colours, animated, pulse)
             else -> Unit
         }
     }
 }
 
+/**
+ * The room: the cover's deep colour with its three vivid colours as large soft lights drifting over
+ * it, and the foot darkened so words stay readable. Three gradients, not a picture: it stays crisp
+ * and costs next to nothing.
+ */
+@Composable
+private fun Mesh(colours: NowColours, animated: Boolean, pulse: Pulse) {
+    val time = rememberTicker(animated, 40)
+    Canvas(Modifier.fillMaxSize()) {
+        val t = time.value / 1000f * (0.7f + 0.6f * pulse.energy())
+        drawRect(colours.deep)
+        val kick = pulse.beat()
+        val reach = maxOf(size.width, size.height) * (0.72f + 0.08f * kick)
+        colours.trio.forEachIndexed { i, colour ->
+            val centre = Offset(
+                size.width * (0.5f + 0.42f * sin(t * (0.11f + 0.04f * i) + i * 2.1f)),
+                size.height * (0.5f + 0.38f * sin(t * (0.09f + 0.05f * i) + i * 1.3f + 1f)),
+            )
+            drawCircle(
+                Brush.radialGradient(listOf(colour.copy(alpha = (0.78f + 0.12f * kick).coerceAtMost(1f)), colour.copy(alpha = 0.26f + 0.1f * kick), Color.Transparent), centre, reach),
+                reach, centre,
+            )
+        }
+        drawRect(Color.Black.copy(alpha = 0.3f))
+        drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f)))
+    }
+}
+
+/**
+ * A few pieces of light over the mesh, from four smooth white textures made with an image model and
+ * bundled as small grey pictures: a ribbon, a halo ring, an orb and a shaft. Each is tinted with a colour
+ * of the cover and added to what is behind it, so it is only ever light, and each is pinned to the song:
+ * the ring swells on every beat, the ribbons brighten and speed up with the loudness, the orb breathes
+ * with it, the shaft sweeps slowly across. Few and plain on purpose.
+ */
+@Composable
+private fun Light(colours: NowColours, animated: Boolean, pulse: Pulse, ring: Boolean) {
+    val ribbon = ImageBitmap.imageResource(R.drawable.fx_ribbon)
+    val halo = ImageBitmap.imageResource(R.drawable.fx_ring)
+    val orb = ImageBitmap.imageResource(R.drawable.fx_orb)
+    val shaft = ImageBitmap.imageResource(R.drawable.fx_shaft)
+    val time = rememberTicker(animated, 33)
+    // Smooth the kick so the ring swells and settles rather than flickering.
+    val swell = remember { floatArrayOf(0f) }
+    Canvas(Modifier.fillMaxSize()) {
+        val lively = pulse.energy()
+        val t = time.value / 1000f * (0.6f + 0.8f * lively)
+        val kick = pulse.beat()
+        swell[0] = if (kick > swell[0]) kick else swell[0] * 0.9f
+        val side = size.width
+        fun DrawScope.layer(
+            picture: ImageBitmap, colour: Color, alpha: Float, width: Float, height: Float,
+            cx: Float, cy: Float, turn: Float = 0f,
+        ) {
+            if (alpha <= 0.01f) return
+            rotate(turn, Offset(cx, cy)) {
+                translate(cx - width / 2, cy - height / 2) {
+                    drawImage(
+                        picture, dstSize = androidx.compose.ui.unit.IntSize(width.toInt(), height.toInt()), alpha = alpha.coerceAtMost(1f),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colour, BlendMode.Modulate),
+                        blendMode = BlendMode.Plus,
+                    )
+                }
+            }
+        }
+        val a = lighten(colours.accent)
+        val b = lighten(colours.second)
+        val c = lighten(colours.third)
+        val w = size.width
+        val h = size.height
+        layer(shaft, c, 0.05f + 0.10f * lively, h * 0.9f, h * 1.7f, w * (0.5f + 0.38f * sin(t * 0.06f)), h * 0.5f, 18f * sin(t * 0.05f) + 14f)
+        layer(ribbon, a, 0.16f + 0.22f * lively, w * 1.3f, w * 1.3f, w * 0.5f + sin(t * 0.07f) * w * 0.05f, h * 0.5f + kotlin.math.cos(t * 0.05f) * h * 0.08f, 12f * sin(t * 0.04f))
+        layer(ribbon, b, 0.11f + 0.15f * lively, w * 1.8f, w * 1.8f, w * 0.5f - sin(t * 0.05f) * w * 0.06f, h * 0.55f, 180f + 10f * sin(t * 0.03f))
+        layer(orb, b, 0.18f + 0.18f * lively + 0.1f * swell[0], h * (1.1f + 0.07f * swell[0]), h * (1.1f + 0.07f * swell[0]), w * 0.2f, h * 0.55f)
+        if (ring) {
+            val breathe = if (pulse.live) 0f else 0.5f + 0.5f * sin(t * 0.9f)
+            val grow = 1f + 0.12f * swell[0] + 0.03f * breathe
+            layer(halo, a, 0.16f + 0.5f * swell[0] + 0.06f * breathe, h * 1.25f * grow, h * 1.25f * grow, w * 0.5f, h * 0.5f)
+        }
+    }
+}
+
+/**
+ * Large glass orbs in the cover's colours, drifting and bouncing off each other and the edges, their
+ * light adding where they overlap; the livelier the song, the quicker they move, and each knock makes
+ * the two glow.
+ */
+@Composable
+private fun Orbs(seed: Int, colours: NowColours, animated: Boolean, pulse: Pulse) {
+    val time = rememberTicker(animated, 33)
+    val field = remember(seed) { OrbField(seed).also { it.warm(6f) } }
+    var last = remember { longArrayOf(0L) }
+    Canvas(Modifier.fillMaxSize()) {
+        val now = time.value
+        if (animated && now != last[0]) {
+            field.step(((now - last[0]).coerceIn(0L, 100L)) / 1000f * (0.5f + 1.1f * pulse.energy()))
+            last[0] = now
+        }
+        val unit = size.height / OrbField.HEIGHT
+        for (orb in field.orbs) {
+            val colour = colours.trio[orb.colour % 3]
+            val centre = Offset(orb.x * unit, orb.y * unit)
+            val radius = orb.r * unit * (1f + 0.06f * pulse.beat())
+            val knock = maxOf(orb.flash, pulse.beat() * 0.6f)
+            // Light adds where orbs overlap, as glass over a bright room does.
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(colour.copy(alpha = 0.10f), colour.copy(alpha = 0.22f + 0.2f * knock), colour.copy(alpha = 0.55f + 0.3f * knock)),
+                    centre + Offset(-radius * 0.2f, -radius * 0.25f), radius * 1.15f,
+                ),
+                radius, centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
+            )
+            drawCircle(colour.copy(alpha = 0.16f + 0.2f * knock), radius * (1.18f + 0.1f * knock), centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+            // The rim, and the two places the light catches: top left, and bounced back at the foot right.
+            drawCircle(Color.White.copy(alpha = 0.22f + 0.4f * knock), radius, centre, style = Stroke(1.2.dp.toPx()))
+            val box = Size(radius * 2, radius * 2)
+            val corner = centre - Offset(radius, radius)
+            drawArc(Color.White.copy(alpha = 0.85f), 195f, 70f, false, corner, box, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+            drawArc(Color.White.copy(alpha = 0.45f), 15f, 40f, false, corner, box, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+}
+
+internal class Orb(var x: Float, var y: Float, var vx: Float, var vy: Float, val r: Float, val colour: Int, var flash: Float = 0f)
+
+/** The physics of [Orbs], in a 16 by 9 box: elastic knocks between orbs, bounces off the walls. */
+internal class OrbField(seed: Int) {
+    val orbs: List<Orb>
+
+    init {
+        val random = java.util.Random(seed.toLong())
+        orbs = List(7) { i ->
+            val r = 0.9f + random.nextFloat() * 1.3f
+            val angle = random.nextFloat() * 2 * PI.toFloat()
+            val speed = 0.22f + random.nextFloat() * 0.4f
+            Orb(
+                r + random.nextFloat() * (WIDTH - 2 * r), r + random.nextFloat() * (HEIGHT - 2 * r),
+                kotlin.math.cos(angle) * speed, sin(angle) * speed, r, i,
+            )
+        }
+    }
+
+    fun warm(seconds: Float) {
+        var left = seconds
+        while (left > 0f) { step(0.05f); left -= 0.05f }
+    }
+
+    fun step(dt: Float) {
+        for (o in orbs) {
+            o.x += o.vx * dt
+            o.y += o.vy * dt
+            if (o.x < o.r) { o.x = o.r; o.vx = abs(o.vx) } else if (o.x > WIDTH - o.r) { o.x = WIDTH - o.r; o.vx = -abs(o.vx) }
+            if (o.y < o.r) { o.y = o.r; o.vy = abs(o.vy) } else if (o.y > HEIGHT - o.r) { o.y = HEIGHT - o.r; o.vy = -abs(o.vy) }
+            o.flash = (o.flash - dt * 1.4f).coerceAtLeast(0f)
+        }
+        for (i in orbs.indices) for (j in i + 1 until orbs.size) knock(orbs[i], orbs[j])
+    }
+
+    private fun knock(a: Orb, b: Orb) {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val gap = a.r + b.r
+        val d2 = dx * dx + dy * dy
+        if (d2 >= gap * gap || d2 == 0f) return
+        val d = kotlin.math.sqrt(d2)
+        val nx = dx / d
+        val ny = dy / d
+        val ma = a.r * a.r
+        val mb = b.r * b.r
+        // Pull them apart, then trade the speed along the line between them (mass is the area).
+        val push = (gap - d) / 2
+        a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push
+        val approach = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+        if (approach <= 0f) return
+        val impulse = 2 * approach / (ma + mb)
+        a.vx -= impulse * mb * nx; a.vy -= impulse * mb * ny
+        b.vx += impulse * ma * nx; b.vy += impulse * ma * ny
+        a.flash = 1f; b.flash = 1f
+    }
+
+    companion object {
+        const val WIDTH = 16f
+        const val HEIGHT = 9f
+    }
+}
+
 /** Ribbons of light that roll across the screen, quicker while the song plays. */
 @Composable
-private fun Waves(seed: Int, playing: Boolean, animated: Boolean) {
-    val time = rememberTicker(playing, 48)
+private fun Waves(seed: Int, playing: Boolean, animated: Boolean, colours: NowColours, pulse: Pulse) {
+    val time = rememberTicker(playing, if (pulse.live) 33 else 48)
     Canvas(Modifier.fillMaxSize()) {
-        val t = if (animated) time.value / 1000f else 2.0f
+        val lively = (pulse.energy() + 0.3f * pulse.beat()).coerceAtMost(1f)
+        val t = if (animated) time.value / 1000f * (0.6f + 0.8f * lively) else 2.0f
         for (ribbon in 0 until 3) {
             val centre = size.height * (0.3f + 0.17f * ribbon)
-            val amplitude = size.height * (0.11f + 0.025f * ribbon) * (if (playing || !animated) 1f else 0.4f)
+            val amplitude = size.height * (0.11f + 0.025f * ribbon) * (0.35f + 0.65f * lively) * (if (playing || !animated) 1f else 0.4f)
             for (line in 0 until 5) {
-                wave(centre, amplitude, 1.1f + ribbon * 0.45f + (seed % 3) * 0.1f, t * (0.35f + ribbon * 0.12f) + ribbon * 1.7f + line * 0.16f, Ribbon[ribbon], if (line == 2) 0.9f else 0.42f)
+                wave(centre, amplitude, 1.1f + ribbon * 0.45f + (seed % 3) * 0.1f, t * (0.35f + ribbon * 0.12f) + ribbon * 1.7f + line * 0.16f, colours.trio[ribbon].let { Color(0xFFFFFFFF).copy(alpha = 0f).let { _ -> lighten(it) } }, if (line == 2) 0.9f else 0.42f)
             }
         }
     }
@@ -215,3 +415,6 @@ private fun DrawScope.wave(centre: Float, amplitude: Float, cycles: Float, phase
     }
     drawPath(path, color.copy(alpha = alpha), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
 }
+
+/** The ribbon colours are the cover's, lifted towards white so they glow. */
+private fun lighten(c: Color) = Color(c.red + (1f - c.red) * 0.45f, c.green + (1f - c.green) * 0.45f, c.blue + (1f - c.blue) * 0.45f)

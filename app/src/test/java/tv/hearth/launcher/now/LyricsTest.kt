@@ -73,4 +73,12 @@ class LyricsTest {
         assertNull(source.find("A", "B", 1_000))
         assertNull(LyricsSource { body }.find("", "B", 1_000))
     }
+
+    @org.junit.Test fun wordStarts_runFromTheLineStart_inOrder_andFinishBeforeTheNextLine() {
+        val starts = wordStarts(listOf("Is", "this", "the", "real", "life?"), 10_000, 14_000)
+        assertEquals(10_000L, starts.first())
+        assertEquals(starts.sorted(), starts)
+        org.junit.Assert.assertTrue(starts.last() < 14_000)
+        assertEquals(emptyList<Long>(), wordStarts(emptyList(), 0, 1000))
+    }
 }

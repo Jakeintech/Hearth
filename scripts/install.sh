@@ -3,18 +3,20 @@
 #   --home                the Home button opens Hearth
 #   --aerial-screensaver  Aerial Views (installed from the Play Store first) is the screensaver
 #   --now-playing         show what is playing (gives Hearth notification access; it receives no notifications)
+#   --audio-reactive      the bars and waves follow the music (grants Hearth the audio permission Android needs for that)
 #   --button CODE=PACKAGE a spare remote button opens that app (needs --home, now or before)
 set -eu
-usage() { echo "usage: $0 <serial> [--home] [--aerial-screensaver] [--button CODE=PACKAGE] [--now-playing]   (find the serial with: adb devices)" >&2; exit 2; }
+usage() { echo "usage: $0 <serial> [--home] [--aerial-screensaver] [--button CODE=PACKAGE] [--now-playing] [--audio-reactive]   (find the serial with: adb devices)" >&2; exit 2; }
 serial=${1:-}
 [ -n "$serial" ] || usage
 shift
-home='' aerial='' button='' playing=''
+home='' aerial='' button='' playing='' reactive=''
 while [ $# -gt 0 ]; do
   case $1 in
     --home) home=1 ;;
     --aerial-screensaver) aerial=1 ;;
     --now-playing) playing=1 ;;
+    --audio-reactive) reactive=1 ;;
     --button)
       shift
       printf %s "${1:-}" | grep -Eq '^[0-9]+=[A-Za-z0-9._]+$' || usage
@@ -74,4 +76,9 @@ fi
 if [ -n "$playing" ]; then
   on shell cmd notification allow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService
   echo "Home shows what is playing."
+fi
+
+if [ -n "$reactive" ]; then
+  on shell pm grant tv.hearth.launcher android.permission.RECORD_AUDIO
+  echo "The bars and waves follow the music."
 fi
