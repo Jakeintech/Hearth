@@ -35,3 +35,9 @@ SIL Open Font License 1.1. Full text in `licenses/Inter-OFL.txt`.
 [ElevenLabs](https://elevenlabs.io) Sound Effects and adjusted in volume. The MIT licence of this
 project does not cover them. Their use is subject to the ElevenLabs terms of service; replace them
 with your own if you redistribute Hearth or use it commercially.
+
+## Marble Kit — https://kenney.nl/assets/marble-kit (v2.0)
+
+By Kenney, Creative Commons Zero (CC0 1.0). The ramp pieces in the Marble background were rendered from
+`ramp-long-a.glb` of this kit with `tools/blender/render_ramps.py`; the rendered pictures are
+`app/src/main/res/drawable-nodpi/fx_ramp*.png`. Credit is not required, and given with thanks.

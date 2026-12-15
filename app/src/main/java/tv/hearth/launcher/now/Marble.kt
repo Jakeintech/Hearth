@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
 import kotlin.math.exp
 import kotlin.math.floor
@@ -306,7 +307,7 @@ internal class MarbleWorld(private val seed: Int, val words: WordTrack? = null) 
             val s = uu * uu.let { Math.pow(it.toDouble(), 0.6).toFloat() }
             x = course.x(pad) + (course.x(pad + 1) - course.x(pad)) * s
             y = course.y(pad) + (course.y(pad + 1) - course.y(pad)) * s
-            roll += (x - lastX) / 0.31f
+            roll += (x - lastX) / 0.24f
         } else {
             course.flight(pad, uu, apex, at)
             x = at[0]
@@ -375,7 +376,8 @@ internal fun Marble(
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
     val tube = ImageBitmap.imageResource(R.drawable.fx_tube)
     val tubeGlow = ImageBitmap.imageResource(R.drawable.fx_tubeglow)
-    val rails = listOf(ImageBitmap.imageResource(R.drawable.fx_rail1), ImageBitmap.imageResource(R.drawable.fx_rail2))
+    val ramps = listOf(R.drawable.fx_ramp24, R.drawable.fx_ramp46, R.drawable.fx_ramp68).map { ImageBitmap.imageResource(it) }
+    val rampGlow = listOf(R.drawable.fx_rampglow24, R.drawable.fx_rampglow46, R.drawable.fx_rampglow68).map { ImageBitmap.imageResource(it) }
     val notes = listOf(R.drawable.fx_note1, R.drawable.fx_note2, R.drawable.fx_note3, R.drawable.fx_note4).map { ImageBitmap.imageResource(it) }
     val time = rememberTicker(animated, 16)
     val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
@@ -388,7 +390,7 @@ internal fun Marble(
         HalfRes {
             Canvas(Modifier.fillMaxSize()) {
                 time.value
-                scene(world, palette, ball, tube, tubeGlow, rails, notes, pulse.beat(), pulse.brightness(), calm, back = true)
+                scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, notes, pulse.beat(), pulse.brightness(), calm, back = true)
             }
         }
         Canvas(Modifier.fillMaxSize()) {
@@ -406,12 +408,12 @@ internal fun Marble(
                 world.mood += (pulse.energy().coerceIn(0f, 1f) - world.mood) * (1f - exp(-dt * 1.2f))
                 world.step(dt, if (track != null) where.value() else -1L, playing)
             }
-            scene(world, palette, ball, tube, tubeGlow, rails, notes, pulse.beat(), pulse.brightness(), calm, back = false, words = measurer)
+            scene(world, palette, ball, tube, tubeGlow, ramps, rampGlow, notes, pulse.beat(), pulse.brightness(), calm, back = false, words = measurer)
         }
     }
 }
 
-private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, tube: ImageBitmap, tubeGlow: ImageBitmap, rails: List<ImageBitmap>, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean, words: androidx.compose.ui.text.TextMeasurer? = null) {
+private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: ImageBitmap, tube: ImageBitmap, tubeGlow: ImageBitmap, ramps: List<ImageBitmap>, rampGlow: List<ImageBitmap>, noteArt: List<ImageBitmap>, beat: Float, brightness: Float, calm: Boolean, back: Boolean, words: androidx.compose.ui.text.TextMeasurer? = null) {
     val w = size.width
     val h = size.height
     if (calm) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = 0.45f })
@@ -464,7 +466,8 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     }
     // The pads: those just passed, the ones the marble is on and heading for, and the ones further down.
     val first = (world.pad - 1).coerceAtLeast(0)
-    // Steel rails, drawn first so the tubes and the marble sit on them: one down to every rest pad.
+    // Solid ramps (Kenney's CC0 Marble Kit, rendered in Blender): one down to every rest pad. The marble rides the run
+    // from the high end to the low end, and the run lights up in the cover's colour while it is on it.
     for (j in first..world.pad + 6) {
         if (!course.isRest(j + 1)) continue
         val below = course.y(j) - world.y
@@ -472,13 +475,33 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         if (seen < 0.04f) continue
         val a = Offset(sx(course.x(j)), sy(course.y(j)))
         val b = Offset(sx(course.x(j + 1)), sy(course.y(j + 1)))
-        val length = Math.hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()).toFloat()
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val length = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
         if (length < 4f) continue
-        val art = rails[j.mod(2)]
-        val height = length * art.height / art.width * 1.5f
-        val angle = Math.toDegrees(Math.atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())).toFloat()
-        rotate(angle, a) {
-            drawImage(art, dstOffset = IntOffset(a.x.toInt(), (a.y - height * 0.5f).toInt()), dstSize = IntSize(length.toInt(), height.toInt().coerceAtLeast(1)), alpha = seen)
+        val mirror = dx < 0f
+        val want = Math.atan2(dy.toDouble(), Math.abs(dx).toDouble())
+        // The picture whose run is closest to this slope, turned and stretched the rest of the way.
+        var pick = 0
+        for (k in RAMPS.indices) {
+            if (Math.abs(RAMPS[k].angle - want) < Math.abs(RAMPS[pick].angle - want)) pick = k
+        }
+        val spec = RAMPS[pick]
+        val scaleBy = length / spec.length
+        val turn = Math.toDegrees(want - spec.angle).toFloat()
+        val lit = maxOf(world.glow[j + 1] ?: 0f, if (world.pad == j && world.rolling) 0.85f else 0f)
+        withTransform({
+            translate(a.x, a.y)
+            scale(if (mirror) -1f else 1f, 1f, Offset.Zero)
+            rotate(turn, Offset.Zero)
+            scale(scaleBy, scaleBy, Offset.Zero)
+            translate(-spec.sx, -spec.sy)
+        }) {
+            drawImage(ramps[pick], alpha = seen)
+            if (lit > 0.03f) {
+                val filter = androidx.compose.ui.graphics.ColorFilter.tint(neon(colours.trio[course.colour(j)]), BlendMode.Modulate)
+                drawImage(rampGlow[pick], alpha = (lit * 1.3f).coerceAtMost(1f) * seen, colorFilter = filter, blendMode = BlendMode.Plus)
+            }
         }
     }
     for (j in first..world.pad + 6) {
@@ -567,7 +590,7 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     }
 
     // The marble: a silk trail, the halo, the glass, its highlights.
-    val r = 0.31f * unit
+    val r = 0.24f * unit
     val foot = Offset(sx(world.x), sy(world.y))
     val ribbon = lighten(colours.accent)
     for (n in 0 until world.trail.size - 1) {
@@ -588,15 +611,21 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         rotate(Math.toDegrees(world.roll.toDouble()).toFloat(), centre) {
             drawImage(ball, dstOffset = IntOffset((centre.x - r).toInt(), (centre.y - r).toInt()), dstSize = IntSize((r * 2).toInt(), (r * 2).toInt()))
         }
-        // A sharp window highlight and a rim of light, so it reads as a hard, polished sphere.
-        drawOval(Color.White.copy(alpha = 0.9f), Offset(centre.x - r * 0.52f, centre.y - r * 0.62f), Size(r * 0.46f, r * 0.24f))
-        drawArc(
-            lighten(colours.second).copy(alpha = 0.7f), 20f, 60f, false, Offset(centre.x - r * 0.94f, centre.y - r * 0.94f), Size(r * 1.88f, r * 1.88f),
-            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
-        )
     }
     if (calm) drawContext.canvas.restore()
 }
+
+/** Where the run starts and ends in each ramp picture (pixels), and the length and angle between them. */
+private class RampSpec(val sx: Float, val sy: Float, ex: Float, ey: Float) {
+    val length = Math.hypot((ex - sx).toDouble(), (ey - sy).toDouble()).toFloat()
+    val angle = Math.atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+}
+
+private val RAMPS = listOf(
+    RampSpec(49.6f, 103.5f, 462.4f, 268.5f),
+    RampSpec(83.6f, 86.3f, 397.4f, 345.7f),
+    RampSpec(105.9f, 60.9f, 275.1f, 383.1f),
+)
 
 /** A colour pushed to full glow, as the lit tubes of the reference videos are: the cover's hue, at least 70% saturated, at full brightness. */
 private fun neon(c: Color): Color {
