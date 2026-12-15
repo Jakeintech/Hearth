@@ -99,7 +99,7 @@ void main() {
     black = mix(black, vOwn.rgb * 1.1 + vec3(0.01), uPart);
     vec3 sum = mix(plastic, black, max(trim, tune));
     // Piano keys: ivory and ebony under lacquer. A struck one is lit through.
-    if (uKeys > 0.5 && track < 0.5 && q.x < 0.6) {
+    if (uKeys > 0.5 && vEnd.x > 7.5 && q.x < 0.6) {
         float ebony = step(q.x, 0.4);
         vec3 ivory = vec3(0.105, 0.098, 0.086) * (0.35 + 0.65 * n.z) * (1.0 - 0.75 * smoothstep(0.02, -0.40, vQ.y)) + vGot * 0.34 + vOwn.rgb * 0.85 + full * 0.30 * vOwn.a;
         sum = mix(ivory, vec3(0.004) + vGot * 0.05, ebony) * (1.0 - 0.5 * smoothstep(0.075, 0.015, under)) + vec3(0.10) * gloss + f * 0.09;

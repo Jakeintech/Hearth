@@ -696,7 +696,7 @@ internal class Body(piece: Piece) {
                 val l = mix(s.l[j], s.l[j + 1], g).let { (it - t * t.dot(it)).unit() }
                 return arrayOf(mix(s.p[j], s.p[j + 1], g), t, l, t.cross(l))
             }
-            fun corner(w: Array<V>, y: Float, z: Float, qy: Float, qz: Float, along: Float, ny: Float, nz: Float, light: Float, from: Float = 9f, to: Float = 9f) {
+            fun corner(w: Array<V>, y: Float, z: Float, qy: Float, qz: Float, along: Float, ny: Float, nz: Float, light: Float, from: Float = 7f, to: Float = 7f) {
                 val (p, t, l, u) = w
                 val c = p + l * y + u * z
                 for (n in floatArrayOf(c.x, c.y, c.z, t.x, t.y, t.z, l.x, l.y, l.z, qy, qz, along, ny, nz, light, from, to)) v.add(n)

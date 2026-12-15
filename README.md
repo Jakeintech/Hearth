@@ -88,9 +88,21 @@ code that reads one. To take it away:
   *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble Basic* (a red
   and white marble runs down a wall of glass tubes and lights one with every beat, in the shades of the cover, with
   the lyrics beside it when they are on; with `--audio-reactive` it finds the beat of the real music, without it a
-  steady pulse), *Lumen* (the same marble in 3D, on an endless run of clear acrylic lit from inside, built for the song
-  as it plays; experimental) or *Still*. Down on this tab sets how intensely everything moves. The
+  steady pulse), *Lumen* (below; experimental) or *Still*. Down on this tab sets how intensely everything moves. The
   choice is kept.
+
+**Lumen** wraps a marble in the song's cover and sends it down a run that is built for the song as it plays. Blocks glow darkly until the marble
+strikes them. Hills, loops and falls lie where the beats do; a falling piano, drums and the sung words themselves are there to be hit; six strings along
+the slide answer to the tune; and the lyrics are sprayed on the wall as they are sung. Its colours and its temper come from the words of the song where there
+are any, and else from the cover. Everything is worked out on the TV. It wants `--audio-reactive` (below) to hear the real music, and draws itself smaller on a TV
+that cannot keep up. [How it works](tools/lumen/README.md).
+
+| | |
+|---|---|
+| ![A marble falling down a stair of piano keys](docs/images/lumen-1.jpg) | ![The marble coming off a jump into a blue slide](docs/images/lumen-2.jpg) |
+| ![Strings ringing behind the marble](docs/images/lumen-3.jpg) | ![An amber bend, its strings in waves](docs/images/lumen-4.jpg) |
+
+*Taken from a TCL TV while it played.*
 
 **Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the
 lyrics are. To make them follow the real sound (each band of the spectrum, a lift on every kick, a fall
