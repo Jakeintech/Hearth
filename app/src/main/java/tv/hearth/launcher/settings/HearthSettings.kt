@@ -11,6 +11,11 @@ class HearthSettings(private val context: Context) {
         get() = prefs.getInt("columns", 6).coerceIn(4, 6)
         set(value) = prefs.edit().putInt("columns", value.coerceIn(4, 6)).apply()
 
+    /** The moving picture behind the full-screen player: an id from [tv.hearth.launcher.now.PlayerStyle]. */
+    var playerStyle: String
+        get() = prefs.getString("player_style", null) ?: "colours"
+        set(value) = prefs.edit().putString("player_style", value).apply()
+
     /** Whether the song's artist and title may be sent to LRCLIB to fetch its lyrics. Off until chosen. */
     var lyrics: Boolean
         get() = prefs.getBoolean("lyrics", false)

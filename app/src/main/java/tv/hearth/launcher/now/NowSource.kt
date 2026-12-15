@@ -85,6 +85,8 @@ class NowSource(private val context: Context, private val onChange: (NowPlaying?
             speed = state?.playbackSpeed ?: 0f,
             durationMillis = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).takeIf { it > 0 },
             controls = SessionControls(context, controller),
+            album = metadata.text(MediaMetadata.METADATA_KEY_ALBUM),
+            upNext = upNext(controller, state),
         )
     }
 }
@@ -104,11 +106,28 @@ private data class SessionControls(private val context: Context, private val con
 
     override fun previous() = controller.transportControls.skipToPrevious()
 
+    override fun skipTo(id: Long) = controller.transportControls.skipToQueueItem(id)
+
+    /**
+     * Opens the app the way its tile does. A session's own "open" link is tried last: apps such as
+     * Spotify give one that reports success and shows nothing on a TV.
+     */
     override fun open() {
-        val opened = runCatching { controller.sessionActivity!!.send() }.isSuccess
-        if (!opened) {
-            context.packageManager.getLeanbackLaunchIntentForPackage(controller.packageName)
-                ?.let { runCatching { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        }
+        val pm = context.packageManager
+        val intent = pm.getLeanbackLaunchIntentForPackage(controller.packageName) ?: pm.getLaunchIntentForPackage(controller.packageName)
+        val opened = intent != null && runCatching {
+            context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        }.isSuccess
+        if (!opened) runCatching { controller.sessionActivity?.send() }
     }
+}
+
+/** The entries after the one playing; all of them if the app does not say which is playing. */
+private fun upNext(controller: MediaController, state: PlaybackState?): List<QueueEntry> {
+    val queue = controller.queue.orEmpty()
+    val at = queue.indexOfFirst { it.queueId == state?.activeQueueItemId }
+    return queue.drop(at + 1).mapNotNull { item ->
+        val title = item.description.title?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        QueueEntry(item.queueId, title, item.description.subtitle?.toString().orEmpty())
+    }.take(12)
 }

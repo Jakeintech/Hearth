@@ -221,17 +221,24 @@ class HomeNavigationTest {
         override fun next() { calls += "next" }
         override fun previous() { calls += "previous" }
         override fun open() { calls += "open" }
+        override fun skipTo(id: Long) { calls += "skipTo$id" }
     }
 
-    private fun play(packageName: String = "p") = rule.runOnIdle {
-        model.showNow(tv.hearth.launcher.now.NowPlaying(packageName, "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls))
+    private fun play(packageName: String = "p", upNext: List<tv.hearth.launcher.now.QueueEntry> = emptyList()) = rule.runOnIdle {
+        model.showNow(tv.hearth.launcher.now.NowPlaying(packageName, "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls, upNext = upNext))
     }
 
-    @Test fun nowPlaying_isReachedFromTheTop_thenClockIsToItsRight_andDownIsTheApps() {
+    @Test fun nowPlaying_growsWhenReached_buttonsAreInARow_clockIsToTheRight_andDownIsTheApps() {
         play()
-        await { rule.onNodeWithText("A song") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
         press(listOf(Key.DirectionUp))
         assertFocus("Now playing: A song")
+        press(listOf(Key.DirectionLeft))
+        assertFocus("Previous")
+        press(listOf(Key.DirectionLeft))
+        assertFocus("Previous")
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
+        assertFocus("Next")
         press(listOf(Key.DirectionRight))
         assertFocus("Control Center")
         press(listOf(Key.DirectionLeft))
@@ -240,55 +247,94 @@ class HomeNavigationTest {
         assertFocus("a1")
     }
 
-    @Test fun nowPlaying_opensFullScreen_withUp_pausesWithOK_skipsWithTheArrows_andBackLeaves() {
+    @Test fun nowPlaying_buttonsPressTheirControls() {
         play()
-        await { rule.onNodeWithText("A song") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionCenter, Key.DirectionLeft, Key.DirectionCenter, Key.DirectionRight, Key.DirectionRight, Key.DirectionCenter))
+        assertEquals(listOf("playPause", "previous", "next"), calls)
+    }
+
+    @Test fun player_opensWithUp_pausesWithOK_skipsWithTheArrows_andBackLeaves() {
+        play()
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
         press(listOf(Key.DirectionUp, Key.DirectionUp))
-        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        await { rule.onNodeWithText("Backgrounds") }
         press(listOf(Key.DirectionRight, Key.DirectionLeft, Key.DirectionCenter))
         assertEquals(listOf("next", "previous", "playPause"), calls)
-        press(listOf(Key.DirectionUp, Key.DirectionDown))
-        rule.onNodeWithText("NOW PLAYING ON P").assertExists()
         back()
-        rule.onNodeWithText("NOW PLAYING ON P").assertDoesNotExist()
+        rule.onNodeWithText("Backgrounds").assertDoesNotExist()
         assertFocus("Now playing: A song")
     }
 
-    @Test fun nowPlaying_okOnTheCard_alsoOpensFullScreen() {
+    @Test fun player_tabsChooseTheView_backgroundsAreChosenWithTheArrows_okReturnsToTheSong() {
         play()
-        await { rule.onNodeWithText("A song") }
-        press(listOf(Key.DirectionUp, Key.DirectionCenter))
-        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        await { rule.onNodeWithText("Earth") }
+        assertEquals(tv.hearth.launcher.now.PlayerStyle.Colours, model.playerStyle)
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
+        assertEquals(tv.hearth.launcher.now.PlayerStyle.Waves, model.playerStyle)
+        press(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionRight, Key.DirectionRight))
+        assertEquals(tv.hearth.launcher.now.PlayerStyle.Still, model.playerStyle)
+        press(listOf(Key.DirectionCenter))
+        rule.onNodeWithText("Earth").assertDoesNotExist()
         assertEquals(emptyList<String>(), calls)
+        assertEquals("still", tv.hearth.launcher.settings.HearthSettings(context).playerStyle)
     }
 
-    @Test fun lyrics_areOffByDefault_nothingIsAsked_andDownDoesNothing() {
+    @Test fun player_backClosesTheTabsThenTheView_thenThePlayer() {
         play()
-        await { rule.onNodeWithText("A song") }
-        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionDown))
-        rule.onNodeWithText("Sing along").assertDoesNotExist()
-        rule.onNodeWithText("Press Down for lyrics").assertDoesNotExist()
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        await { rule.onNodeWithText("Earth") }
+        back()
+        rule.onNodeWithText("Earth").assertDoesNotExist()
+        rule.onNodeWithText("Backgrounds").assertExists()
+        back()
+        rule.onNodeWithText("Backgrounds").assertDoesNotExist()
+        assertFocus("Now playing: A song")
+    }
+
+    @Test fun upNext_isATab_onlyWhenTheAppSharesAQueue_andOKPlaysTheHighlightedSong() {
+        play()
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("Backgrounds") }
+        rule.onNodeWithText("Up Next").assertDoesNotExist()
+        play(upNext = listOf(tv.hearth.launcher.now.QueueEntry(7, "Second song", "B"), tv.hearth.launcher.now.QueueEntry(9, "Third song", "C")))
+        await { rule.onNodeWithText("Up Next") }
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        await { rule.onNodeWithText("Third song") }
+        press(listOf(Key.DirectionDown, Key.DirectionCenter))
+        assertEquals(listOf("skipTo9"), calls)
+    }
+
+    @Test fun lyrics_areOffByDefault_nothingIsAsked_andThereIsNoLyricsTab() {
+        play()
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("Backgrounds") }
+        rule.onNodeWithText("Lyrics").assertDoesNotExist()
         assertEquals(emptyList<String>(), lyricsAsked)
     }
 
-    @Test fun lyrics_whenTurnedOn_areOnlyFetchedOnceThePlayerOpens_andDownAndUpSwitchViews() {
+    @Test fun lyrics_whenTurnedOn_areOnlyFetchedOnceThePlayerOpens_andHaveTheirOwnTab() {
         rule.runOnIdle { model.chooseLyrics(true) }
         play()
-        await { rule.onNodeWithText("A song") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
         assertEquals(emptyList<String>(), lyricsAsked)
         press(listOf(Key.DirectionUp, Key.DirectionUp))
-        await { rule.onNodeWithText("Press Down for lyrics") }
+        await { rule.onNodeWithText("Lyrics") }
         assertEquals(true, "artist_name=A+band" in lyricsAsked.first() && "track_name=A+song" in lyricsAsked.first())
-        press(listOf(Key.DirectionDown))
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
         await { rule.onNodeWithText("Sing along") }
-        rule.onNodeWithText("Press Up for controls").assertExists()
-        press(listOf(Key.DirectionUp))
-        await { rule.onNodeWithText("Press Down for lyrics") }
+        back()
+        rule.onNodeWithText("Sing along").assertDoesNotExist()
     }
 
     @Test fun onThePlayingApp_upGoesStraightToThePlayer() {
         play("a1")
-        await { rule.onNodeWithText("A song") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
         press(listOf(Key.DirectionUp))
         assertFocus("Now playing: A song")
     }
@@ -303,12 +349,12 @@ class HomeNavigationTest {
 
     @Test fun theMusicStopping_closesThePlayer() {
         play()
-        await { rule.onNodeWithText("A song") }
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
         press(listOf(Key.DirectionUp, Key.DirectionUp))
-        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        await { rule.onNodeWithText("Backgrounds") }
         rule.runOnIdle { model.showNow(null) }
         rule.waitForIdle()
-        rule.onNodeWithText("NOW PLAYING ON P").assertDoesNotExist()
+        rule.onNodeWithText("Backgrounds").assertDoesNotExist()
         assertFocus("a1")
     }
 

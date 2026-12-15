@@ -177,6 +177,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     var showsPosters by mutableStateOf(settings.posters)
         private set
 
+    var playerStyle by mutableStateOf(tv.hearth.launcher.now.PlayerStyle.of(settings.playerStyle))
+        private set
+
+    fun choosePlayerStyle(style: tv.hearth.launcher.now.PlayerStyle) {
+        settings.playerStyle = style.id
+        playerStyle = style
+    }
+
     var showsLyrics by mutableStateOf(settings.lyrics)
         private set
 

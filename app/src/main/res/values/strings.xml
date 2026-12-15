@@ -53,6 +53,17 @@
     <string name="shelf_minutes_left">%1$d min left</string>
     <string name="shelf_hours_left">%1$d hr %2$d min left</string>
     <string name="now_playing">Now playing: %1$s</string>
+    <string name="now_previous">Previous</string>
+    <string name="now_next">Next</string>
+    <string name="tab_now_playing">Now Playing</string>
+    <string name="tab_up_next">Up Next</string>
+    <string name="style_colours">Colours</string>
+    <string name="style_earth">Earth</string>
+    <string name="style_waves">Waves</string>
+    <string name="style_spectrum">Spectrum</string>
+    <string name="style_still">Still</string>
+    <string name="now_backgrounds_hint">Backgrounds</string>
+    <string name="now_lyrics_tab">Lyrics</string>
     <string name="now_eyebrow">Now playing on %1$s</string>
     <string name="now_hold_to_open">Hold OK to open %1$s</string>
 </resources>

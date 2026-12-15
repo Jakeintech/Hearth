@@ -61,10 +61,11 @@ own still photographs.
 
 ### Now playing
 
-A frosted card with the song, artwork and progress, top left on Home and in Control Center. Press Up to
-reach it; on the app that is playing, one Up is enough. Up or OK on the card opens the player full
-screen: the artwork large on a field of its colours, the time gone and left, and the controls. There OK
-pauses, left and right skip, holding OK opens the app and Back returns.
+While something plays, a small glass capsule sits top centre on Home: the artwork, bars and a pause
+mark. Press Up from the apps (on the app that is playing, one Up is enough) and it grows into a card
+with previous, pause and next. Left and right move between the buttons, OK presses one, holding OK on
+pause opens the app, and Right from the last button goes on to the clock. Up again opens the player
+full screen.
 
     scripts/install.sh <serial> --now-playing
 
@@ -73,6 +74,30 @@ Hearth asks Android to send it no notifications (`disabled_filter_types` in the 
 code that reads one. To take it away:
 
     adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService
+
+**The full-screen player** has tabs along the top; Up reaches them and Left and Right choose:
+
+- **Now Playing:** the artwork large, the song, bars that move, how far in, and glass controls.
+  OK pauses, left and right skip.
+- **Lyrics:** the words line by line, the one being sung large and the rest dimmed. Only if turned on
+  (below) and found.
+- **Up Next:** the songs after this one, where the app shares its queue. OK plays the highlighted one.
+  Apps that share no queue have no such tab.
+- **Backgrounds:** a strip to choose the moving picture behind the player: *Colours* (the artwork's own,
+  drifting), *Earth* (the bundled photographs, drifting closer), *Waves*, *Spectrum* or *Still*. The
+  choice is kept.
+
+The moving bars are drawn to the song's beat, not measured: Android gives a launcher no way to hear
+what another app plays.
+
+### Lyrics
+
+Off until you turn it on: Control Center, Hearth, "Lyrics". Needs the now playing extra above.
+
+Android does not tell Hearth the lyrics, so they come from [LRCLIB](https://lrclib.net), a free, open
+database. **Turning this on sends the song's artist, title and length to lrclib.net**, only while the
+player is open and only then. Nothing else is sent. Songs it does not have show no lyrics. The words
+are community-contributed and still the writers' copyright: this is for watching on your own TV.
 
 ### A spare remote button
 

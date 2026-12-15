@@ -1,7 +1,11 @@
 package tv.hearth.launcher.home
 
 import tv.hearth.launcher.sound.LocalSounds
-import tv.hearth.launcher.now.NowCard
+import tv.hearth.launcher.now.NowPill
+import tv.hearth.launcher.now.NowPopup
+import tv.hearth.launcher.now.PlayerStyle
+import tv.hearth.launcher.now.PlayerTab
+import tv.hearth.launcher.now.tabsFor
 import tv.hearth.launcher.now.NowScreen
 import tv.hearth.launcher.now.Lyric
 import tv.hearth.launcher.now.LyricsSource
@@ -207,8 +211,27 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val clock = remember { FocusRequester() }
     var onClock by remember { mutableStateOf(false) }
     val playing = model.now
-    val nowRequester = remember { FocusRequester() }
     var onNow by remember { mutableStateOf(false) }
+    // The capsule grows into a card while focus is on it; its three buttons take focus one by one.
+    var nowOpen by remember { mutableStateOf(false) }
+    var nowHad by remember { mutableStateOf(false) }
+    var popupFocused by remember { mutableStateOf(false) }
+    // Focus passes between the buttons through a moment of none: close only if it has really left.
+    LaunchedEffect(popupFocused, nowOpen) {
+        if (nowOpen && nowHad && !popupFocused) {
+            delay(120)
+            nowHad = false
+            nowOpen = false
+        }
+    }
+    var nowButton by remember { mutableIntStateOf(1) }
+    val nowButtons = remember { List(3) { FocusRequester() } }
+    LaunchedEffect(nowOpen) {
+        if (nowOpen) {
+            withFrameNanos { }
+            runCatching { nowButtons[1].requestFocus() }
+        }
+    }
     // The player, full screen: opened from the card, closed with Back.
     var player by remember { mutableStateOf(false) }
     val playerRequester = remember { FocusRequester() }
@@ -223,9 +246,15 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             null
         }
     }
-    var lyricsView by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(PlayerTab.NowPlaying) }
+    var onTabs by remember { mutableStateOf(false) }
+    var queueIndex by remember { mutableIntStateOf(0) }
+    val tabs = tabsFor(lyrics != null, playing?.upNext?.isNotEmpty() == true)
+    // A tab whose content went (the song changed, the queue emptied) gives way to the song.
+    LaunchedEffect(tabs) { if (tab !in tabs) tab = PlayerTab.NowPlaying }
     // The card went from under the focus: back to the app.
     LaunchedEffect(playing == null) {
+        if (playing == null) nowOpen = false
         if (playing == null && (player || onNow)) {
             player = false
             onNow = false
@@ -255,9 +284,14 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val sounds = LocalSounds.current
     BackHandler(model.moving == null) {
         sounds.back()
-        if (player) {
+        if (player && onTabs) {
+            onTabs = false
+        } else if (player && tab != PlayerTab.NowPlaying) {
+            tab = PlayerTab.NowPlaying
+        } else if (player) {
             player = false
-            runCatching { nowRequester.requestFocus() }
+            nowOpen = true
+            runCatching { nowButtons[1].requestFocus() }
         } else if (full) {
             wantsFull = false
             runCatching { requesters[state.focused]?.requestFocus() }
@@ -274,13 +308,24 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     fun arrow(dir: Dir) {
         fun focusCard(i: Int) = runCatching { cards[i]?.requestFocus() }
         fun focusTile() = runCatching { requesters[state.focused]?.requestFocus() }
-        fun focusTop() = runCatching { if (playing != null) nowRequester.requestFocus() else clock.requestFocus() }
+        fun focusTop() = runCatching { if (playing != null) nowOpen = true else clock.requestFocus() }
         if (player) {
-            when (dir) {
-                Dir.Left -> playing?.controls?.previous()
-                Dir.Right -> playing?.controls?.next()
-                Dir.Down -> if (lyrics != null) lyricsView = true
-                Dir.Up -> lyricsView = false
+            val styles = PlayerStyle.entries
+            fun style(by: Int) = model.choosePlayerStyle(styles[(styles.indexOf(model.playerStyle) + by).coerceIn(0, styles.lastIndex)])
+            if (onTabs) {
+                when (dir) {
+                    Dir.Left -> tab = tabs[(tabs.indexOf(tab) - 1).coerceAtLeast(0)]
+                    Dir.Right -> tab = tabs[(tabs.indexOf(tab) + 1).coerceAtMost(tabs.lastIndex)]
+                    Dir.Up, Dir.Down -> onTabs = false
+                }
+            } else {
+                val queue = playing?.upNext.orEmpty()
+                when (dir) {
+                    Dir.Up -> if (tab == PlayerTab.UpNext && queueIndex > 0) queueIndex-- else onTabs = true
+                    Dir.Down -> if (tab == PlayerTab.UpNext && queueIndex < queue.lastIndex) queueIndex++
+                    Dir.Left -> if (tab == PlayerTab.Backgrounds) style(-1) else playing?.controls?.previous()
+                    Dir.Right -> if (tab == PlayerTab.Backgrounds) style(1) else playing?.controls?.next()
+                }
             }
             return
         }
@@ -288,8 +333,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             // Up opens the player, as it opens full-screen posters; the clock is to the right.
             when (dir) {
                 Dir.Up -> player = true
-                Dir.Right -> runCatching { clock.requestFocus() }
-                Dir.Left -> Unit
+                Dir.Right -> runCatching { if (nowButton < 2) nowButtons[nowButton + 1].requestFocus() else clock.requestFocus() }
+                Dir.Left -> runCatching { if (nowButton > 0) nowButtons[nowButton - 1].requestFocus() }
                 Dir.Down -> if (style == ShelfStyle.Row) focusCard(card) else focusTile()
             }
             return
@@ -305,7 +350,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         }
         if (onClock) {
             if (dir == Dir.Down) if (style == ShelfStyle.Row) focusCard(card) else focusTile()
-            if (dir == Dir.Left && playing != null) runCatching { nowRequester.requestFocus() }
+            if (dir == Dir.Left && playing != null) nowOpen = true
             return
         }
         if (onShelf) {
@@ -397,12 +442,21 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                 .onFocusChanged { onClock = it.hasFocus },
         )
         if (playing != null) {
-            NowCard(
-                playing, 300.dp, nowRequester, onOpen = { player = true },
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 26.dp, top = 16.dp)
-                    .graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
-                    .onFocusChanged { onNow = it.hasFocus },
-            )
+            val top = Modifier.align(Alignment.TopCenter).padding(top = 16.dp).graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
+            if (nowOpen) {
+                NowPopup(
+                    playing, nowButtons,
+                    onFocusChange = { has ->
+                        onNow = has
+                        popupFocused = has
+                        if (has) nowHad = true
+                    },
+                    onButton = { nowButton = it },
+                    modifier = top,
+                )
+            } else {
+                NowPill(playing, top)
+            }
         }
         val owner = pictured?.key
         if (full && owner != null) {
@@ -411,7 +465,16 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         if (player && playing != null) {
             NowScreen(
                 playing, model.entry(playing.packageName)?.label ?: playing.packageName, playerRequester,
-                lyrics = lyrics, lyricsView = lyricsView,
+                model.playerStyle,
+                onSelect = {
+                    when {
+                        onTabs -> onTabs = false
+                        tab == PlayerTab.Backgrounds -> tab = PlayerTab.NowPlaying
+                        tab == PlayerTab.UpNext -> playing.upNext.getOrNull(queueIndex)?.let { playing.controls.skipTo(it.id) }
+                        else -> playing.controls.playPause()
+                    }
+                },
+                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex,
             )
         }
     }

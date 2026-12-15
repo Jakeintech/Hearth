@@ -8,7 +8,13 @@ interface Controls {
     fun next()
     fun previous()
     fun open()
+
+    /** Plays the queue entry [id]. */
+    fun skipTo(id: Long) {}
 }
+
+/** One song in the app's queue. */
+data class QueueEntry(val id: Long, val title: String, val artist: String)
 
 data class NowPlaying(
     val packageName: String,
@@ -24,6 +30,9 @@ data class NowPlaying(
     val speed: Float,
     val durationMillis: Long?,
     val controls: Controls,
+    val album: String? = null,
+    /** What comes next, where the app shares its queue; empty where it does not. */
+    val upNext: List<QueueEntry> = emptyList(),
 )
 
 /** One app's session, as far as choosing between them goes. */
