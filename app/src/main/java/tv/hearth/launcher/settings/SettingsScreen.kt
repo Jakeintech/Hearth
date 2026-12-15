@@ -46,6 +46,7 @@ private enum class Page(val title: Int) {
     Hidden(R.string.settings_hidden),
     Posters(R.string.settings_posters),
     Sounds(R.string.settings_sounds),
+    Lyrics(R.string.settings_lyrics),
     GoBack(R.string.settings_go_back),
 }
 
@@ -86,6 +87,7 @@ private fun entries(page: Page, model: HomeViewModel, open: (Page) -> Unit): Lis
                 Page.Hidden -> model.hidden.size.toString()
                 Page.Posters -> stringResource(if (model.showsPosters) R.string.settings_on else R.string.settings_off)
                 Page.Sounds -> stringResource(if (model.playsSounds) R.string.settings_on else R.string.settings_off)
+                Page.Lyrics -> stringResource(if (model.showsLyrics) R.string.settings_on else R.string.settings_off)
                 else -> ""
             }
             Entry(stringResource(target.title), value) { open(target) }
@@ -111,6 +113,9 @@ private fun entries(page: Page, model: HomeViewModel, open: (Page) -> Unit): Lis
         }
         Page.Sounds -> listOf(true, false).map { on ->
             Entry(stringResource(if (on) R.string.settings_on else R.string.settings_off), chosen(model.playsSounds == on)) { model.chooseSounds(on) }
+        }
+        Page.Lyrics -> listOf(true, false).map { on ->
+            Entry(stringResource(if (on) R.string.settings_on else R.string.settings_off), chosen(model.showsLyrics == on)) { model.chooseLyrics(on) }
         }
         Page.Posters -> listOf(true, false).map { on ->
             Entry(stringResource(if (on) R.string.settings_on else R.string.settings_off), chosen(model.showsPosters == on)) { model.choosePosters(on) }

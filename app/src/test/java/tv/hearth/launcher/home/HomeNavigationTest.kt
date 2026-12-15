@@ -65,7 +65,7 @@ class HomeNavigationTest {
             )
         }
         model = HomeViewModel(context).also { it.reload() }
-        rule.setContent { CompositionLocalProvider(LocalSounds provides heard) { HomeScreen(model, homePresses = 0, images = images) } }
+        rule.setContent { CompositionLocalProvider(LocalSounds provides heard) { HomeScreen(model, homePresses = 0, images = images, lyricsFrom = lyricsSource) } }
         rule.waitForIdle()
     }
 
@@ -209,6 +209,12 @@ class HomeNavigationTest {
         await { rule.onNodeWithText("Resume") }
     }
 
+    private val lyricsAsked = mutableListOf<String>()
+    private val lyricsSource = tv.hearth.launcher.now.LyricsSource { url ->
+        lyricsAsked += url
+        """{"syncedLyrics":"[00:00.00] Sing along\n[01:30.00] Later"}"""
+    }
+
     private val calls = mutableListOf<String>()
     private val controls = object : tv.hearth.launcher.now.Controls {
         override fun playPause() { calls += "playPause" }
@@ -254,6 +260,30 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionUp, Key.DirectionCenter))
         await { rule.onNodeWithText("NOW PLAYING ON P") }
         assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test fun lyrics_areOffByDefault_nothingIsAsked_andDownDoesNothing() {
+        play()
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionDown))
+        rule.onNodeWithText("Sing along").assertDoesNotExist()
+        rule.onNodeWithText("Press Down for lyrics").assertDoesNotExist()
+        assertEquals(emptyList<String>(), lyricsAsked)
+    }
+
+    @Test fun lyrics_whenTurnedOn_areOnlyFetchedOnceThePlayerOpens_andDownAndUpSwitchViews() {
+        rule.runOnIdle { model.chooseLyrics(true) }
+        play()
+        await { rule.onNodeWithText("A song") }
+        assertEquals(emptyList<String>(), lyricsAsked)
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("Press Down for lyrics") }
+        assertEquals(true, "artist_name=A+band" in lyricsAsked.first() && "track_name=A+song" in lyricsAsked.first())
+        press(listOf(Key.DirectionDown))
+        await { rule.onNodeWithText("Sing along") }
+        rule.onNodeWithText("Press Up for controls").assertExists()
+        press(listOf(Key.DirectionUp))
+        await { rule.onNodeWithText("Press Down for lyrics") }
     }
 
     @Test fun onThePlayingApp_upGoesStraightToThePlayer() {

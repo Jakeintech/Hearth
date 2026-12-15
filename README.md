@@ -84,6 +84,17 @@ A TV maker's own button, say, can open any app. It needs the Home button service
 `adb logcat | grep keyCode=` and press it. To give the button back:
 `adb shell settings delete global hearth_remote_button`.
 
+### Lyrics
+
+In the full-screen player, press Down for the words, shown line by line as they are sung, the current one
+large and white. Off until you turn it on: Control Center, Hearth, "Lyrics". Needs the now playing
+extra above.
+
+Android does not tell Hearth the lyrics, so they come from [LRCLIB](https://lrclib.net), a free, open
+database. **Turning this on sends the song's artist, title and length to lrclib.net**, only while the
+player is open and only then. Nothing else is sent. Songs it does not have show no lyrics. The words
+are community-contributed and still the writers' copyright: this is for watching on your own TV.
+
 ### Sounds
 
 A soft loop while you move, a click for OK and a tone for Back. Turn them off under Sounds in Hearth's
@@ -119,11 +130,12 @@ settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They
 | `READ_TV_LISTINGS` | Read the posters other apps publish for the home screen |
 | `INTERNET` | Fetch posters' and album art's pictures, over https, from the addresses the apps gave |
 | `REQUEST_DELETE_PACKAGES` | Let "Uninstall" open the system's own confirmation |
+| `INTERNET`, for lyrics (optional, off by default) | Ask lrclib.net for a song's timed words |
 | Notification access (optional) | See what is playing. Android is asked to send no notifications |
 | Accessibility service (optional) | Act on the Home key and on one spare button you name |
 
-- Turn posters off and leave now playing off, and Hearth uses no network at all.
-- The network is used in one file, `shelf/PosterImages.kt`. No analytics, ads, updater, web server or
+- Turn posters off and leave lyrics off, and Hearth uses no network at all.
+- The network is used in two files: `shelf/PosterImages.kt` and `now/Lyrics.kt`. No analytics, ads, updater, web server or
   ADB client.
 - The accessibility service is handed the remote's key presses, as any such service is. It reads nothing
   on screen, and stores and sends nothing.

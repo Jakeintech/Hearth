@@ -3,6 +3,8 @@ package tv.hearth.launcher.home
 import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.now.NowCard
 import tv.hearth.launcher.now.NowScreen
+import tv.hearth.launcher.now.Lyric
+import tv.hearth.launcher.now.LyricsSource
 import tv.hearth.launcher.now.NowPlaying
 import java.io.File
 import tv.hearth.launcher.shelf.PosterImages
@@ -112,7 +114,7 @@ private val RestLift = 15.dp
 
 /** [homePresses] changes each time Home is pressed while already on Home: back to the top. */
 @Composable
-fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = null) {
+fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = null, lyricsFrom: LyricsSource? = null) {
     val context = LocalContext.current
     val state = model.state
     val focused = model.entry(state.focused)
@@ -211,6 +213,17 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     var player by remember { mutableStateOf(false) }
     val playerRequester = remember { FocusRequester() }
     LaunchedEffect(player) { if (player) runCatching { playerRequester.requestFocus() } }
+    // Lyrics are fetched only while the player is open and only if they were turned on in settings.
+    val lyricsSource = lyricsFrom ?: remember { LyricsSource() }
+    val lyrics by produceState<List<Lyric>?>(null, player, model.showsLyrics, playing?.title, playing?.artist) {
+        val song = playing
+        value = if (player && model.showsLyrics && song != null) {
+            withContext(Dispatchers.IO) { lyricsSource.find(song.artist, song.title, song.durationMillis) }
+        } else {
+            null
+        }
+    }
+    var lyricsView by remember { mutableStateOf(false) }
     // The card went from under the focus: back to the app.
     LaunchedEffect(playing == null) {
         if (playing == null && (player || onNow)) {
@@ -266,7 +279,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             when (dir) {
                 Dir.Left -> playing?.controls?.previous()
                 Dir.Right -> playing?.controls?.next()
-                Dir.Up, Dir.Down -> Unit
+                Dir.Down -> if (lyrics != null) lyricsView = true
+                Dir.Up -> lyricsView = false
             }
             return
         }
@@ -395,7 +409,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
             FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, pictured?.label.orEmpty(), stage, onOpen = { model.openPoster(owner, it) })
         }
         if (player && playing != null) {
-            NowScreen(playing, model.entry(playing.packageName)?.label ?: playing.packageName, playerRequester)
+            NowScreen(
+                playing, model.entry(playing.packageName)?.label ?: playing.packageName, playerRequester,
+                lyrics = lyrics, lyricsView = lyricsView,
+            )
         }
     }
 

@@ -177,6 +177,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     var showsPosters by mutableStateOf(settings.posters)
         private set
 
+    var showsLyrics by mutableStateOf(settings.lyrics)
+        private set
+
+    fun chooseLyrics(on: Boolean) {
+        settings.lyrics = on
+        showsLyrics = on
+    }
+
     var playsSounds by mutableStateOf(settings.sounds)
         private set
 

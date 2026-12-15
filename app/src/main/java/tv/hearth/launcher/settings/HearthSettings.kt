@@ -11,6 +11,11 @@ class HearthSettings(private val context: Context) {
         get() = prefs.getInt("columns", 6).coerceIn(4, 6)
         set(value) = prefs.edit().putInt("columns", value.coerceIn(4, 6)).apply()
 
+    /** Whether the song's artist and title may be sent to LRCLIB to fetch its lyrics. Off until chosen. */
+    var lyrics: Boolean
+        get() = prefs.getBoolean("lyrics", false)
+        set(value) = prefs.edit().putBoolean("lyrics", value).apply()
+
     /** Whether moving and choosing make a sound, where the build has sounds. */
     var sounds: Boolean
         get() = prefs.getBoolean("sounds", true)
