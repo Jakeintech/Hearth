@@ -16,6 +16,7 @@ uniform float uZone;
 uniform float uKeys;     // 1 for tiles, which go down when they are struck
 uniform vec4 uOwn;       // the light of something that is not track, or a last number below nought
 uniform highp sampler2D uZones;
+uniform highp sampler2D uRail;     // how high the far rail stands, four places to a zone
 out mediump vec3 vD;        // the line of sight, in the frame of the track
 out mediump vec2 vQ;
 out mediump vec3 vN;
@@ -35,6 +36,10 @@ void main() {
     vec3 t = mat3(uPlace) * aTan;
     vec3 l = mat3(uPlace) * aLeft;
     vec3 u = cross(t, l);
+    // The far rail is the song, written down as the marble goes by.
+    // Far is wherever the eye is not; from straight behind both stand up by half.
+    if (uOwn.a < 0.0 && aEnd.x < 5.0 && uKeys < 0.5 && abs(aQ.x) > 0.080 && aQ.y > 0.035)
+        p.xyz += u * smoothstep(0.35, -0.35, dot(normalize(uEye - p.xyz), l) * sign(aQ.x)) * texture(uRail, vec2((uZone + aZone - 0.5 + aEnd.x / (aEnd.x + aEnd.y)) / 512.0, 0.5)).r;
     vec3 w = normalize(p.xyz - uEye);
     vD = vec3(dot(w, t), dot(w, l), dot(w, u));
     vQ = aQ * 10.0;

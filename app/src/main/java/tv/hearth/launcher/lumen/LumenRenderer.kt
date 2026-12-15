@@ -42,6 +42,9 @@ internal class Scene {
     val zones = FloatArray(RING * 4)
     var dim = 0f
 
+    /** How high the far rail stands over the near one, [RAIL] places to a zone. */
+    val rail = FloatArray(RING * RAIL)
+
     /** The song's cover, to go round the marble. */
     @Volatile var cover: android.graphics.Bitmap? = null
 
@@ -56,7 +59,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 6 }
+    companion object { const val RING = 512; const val RAIL = 4; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 6 }
 }
 
 /**
@@ -81,6 +84,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var rodBuffer = 0
     private var zoneTexture = 0
     private var coverTexture = 0
+    private var railTexture = 0
+    private val railData = floats(Scene.RING * Scene.RAIL)
     private var covered: android.graphics.Bitmap? = null
     private lateinit var behind: Target
     private lateinit var glareA: Target
@@ -162,6 +167,14 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
         glGenTextures(1, ids, 0)
+        railTexture = ids[0]
+        glBindTexture(GL_TEXTURE_2D, railTexture)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, Scene.RING * Scene.RAIL, 1, 0, GL_RED, GL_FLOAT, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glGenTextures(1, ids, 0)
         coverTexture = ids[0]
         covered = null
         // Made now rather than as each first comes into view, which would be a missed frame.
@@ -190,6 +203,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         zoneData.clear()
         zoneData.put(s.zones).flip()
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Scene.RING, 1, GL_RGBA, GL_FLOAT, zoneData)
+        glBindTexture(GL_TEXTURE_2D, railTexture)
+        railData.clear()
+        railData.put(s.rail).flip()
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Scene.RING * Scene.RAIL, 1, GL_RED, GL_FLOAT, railData)
 
         val view = FloatArray(16)
         val see = FloatArray(16)
@@ -213,7 +230,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBindFramebuffer(GL_FRAMEBUFFER, behind.frame)
         glViewport(0, 0, behind.w, behind.h)
         glClear(GL_COLOR_BUFFER_BIT)
-        if (skip(1)) glClear(GL_COLOR_BUFFER_BIT) else {
         glUseProgram(room)
         glUniformMatrix4fv(place(room, "uBack"), 1, false, back, 0)
         val grid = 0.34f * 64
@@ -223,11 +239,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBindVertexArray(corners)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
-        }
         glBindFramebuffer(GL_FRAMEBUFFER, glareA.frame)
         glViewport(0, 0, glareA.w, glareA.h)
         glClear(GL_COLOR_BUFFER_BIT)
-        if (!skip(2)) acrylic(all, reach = 6f, LIT_ONES)
+        acrylic(all, reach = 6f, LIT_ONES)
         parts(true)
         glDisable(GL_BLEND)
         glUseProgram(blur)
@@ -261,8 +276,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glEnable(GL_DEPTH_TEST)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         // Nearest first, so that nothing hidden is worked out.
-        if (!skip(3)) acrylic(all, reach = 6.5f, SOLID)
-        if (!skip(4)) parts(false)
+        acrylic(all, reach = 6.5f, SOLID)
+        parts(false)
         marble(all)
         glDisable(GL_BLEND)
         rods(all)
@@ -282,8 +297,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glDepthMask(true)
     }
-
-    private fun skip(n: Int) = android.util.Log.isLoggable("LumenSkip$n", android.util.Log.DEBUG)
 
     private val model = FloatArray(16)
 
@@ -309,6 +322,11 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUseProgram(body)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         glUniform1i(place(body, "uZones"), 0)
+        glUniform1i(place(body, "uRail"), 2)
+        glUniform1f(place(body, "uPart"), 0f)
+        glActiveTexture(GL_TEXTURE2)
+        glBindTexture(GL_TEXTURE_2D, railTexture)
+        glActiveTexture(GL_TEXTURE0)
         glUniformMatrix4fv(place(body, "uView"), 1, false, view, 0)
         glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
         glUniform3f(place(body, "uBall"), scene.ball.x - scene.eye.x, scene.ball.y - scene.eye.y, scene.ball.z - scene.eye.z)
@@ -426,6 +444,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private fun parts(lit: Boolean) {
         glUseProgram(body)
         glDisable(GL_BLEND)
+        glUniform1f(place(body, "uPart"), 1f)
         val eye = scene.eye
         for (p in scene.parts) {
             val far = V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length

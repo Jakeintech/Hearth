@@ -43,7 +43,7 @@ import tv.hearth.launcher.now.shadesOf
 
 /** Linear light for an LED of this tone: as pure as it goes, for the brightness is the strip's own business. */
 internal fun lightOf(t: Tone): FloatArray {
-    val c = Color.hsl(t.hue, if (t.saturation < 0.2f) 0.30f else max(t.saturation, 0.92f), if (t.saturation < 0.2f) 0.80f else 0.5f).convert(ColorSpaces.LinearSrgb)
+    val c = Color.hsl(t.hue, if (t.saturation < 0.2f) 0.30f else (t.saturation * 0.90f).coerceIn(0.74f, 0.86f), if (t.saturation < 0.2f) 0.80f else 0.5f).convert(ColorSpaces.LinearSrgb)
     val most = max(c.red, max(c.green, c.blue)).coerceAtLeast(1e-3f)
     return floatArrayOf(c.red / most, c.green / most, c.blue / most)
 }
@@ -197,6 +197,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         stage(scene, feel.energy, feel.part, dt)
         sparks(scene, ball, s, dt)
         light(scene, s, pieces, feel.energy, feel.part, dt)
+        rail(scene, s, pieces, dt)
         scene.ball = ball
         scene.cover = cover
         scene.ballTangent = s.tangent
@@ -538,6 +539,49 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private val bright = FloatArray(256)
     private val where = arrayOfNulls<V>(256)
     private val which = IntArray(256)
+    private val blend = FloatArray(3)
+
+    /** The far rail, four places to a block: how high it is to stand there, and when the marble came by. */
+    private val railTo = FloatArray(Scene.RING * Scene.RAIL)
+    private val railAt = FloatArray(Scene.RING * Scene.RAIL) { -9f }
+    private val railFor = IntArray(Scene.RING * Scene.RAIL) { -1 }
+    private var railed = -1
+    private var loud = 0.5f
+
+    /**
+     * The rail on the far side is the song written down: low ahead of the marble, and where it has passed as high as the note that sounded and the sound was
+     * full. It dips at the ends of a piece, where a phrase does.
+     */
+    private fun rail(scene: Scene, s: Sample, pieces: List<Placed>, dt: Float) {
+        loud += ((if (pulse.live) pulse.energy() / 1.6f else 0.45f + 0.35f * sin(hand.beat.toFloat() * 2.3f) * sin(hand.beat.toFloat() * 0.9f)) - loud) * (1 - exp(-dt / 0.05f))
+        val tune = pulse.tune?.takeIf { it.sure > 0.2f }
+        val pitch = tune?.let { ((it.midi - 50) / 30f).coerceIn(0f, 1f) } ?: (0.5f + 0.5f * sin(hand.beat.toFloat() * 1.7f))
+        val now = (s.zone * Scene.RAIL).toInt()
+        if (railed < 0 || now < railed) railed = now
+        while (railed <= now) {
+            val k = railed % railTo.size
+            // Half of it is what was there before, so that it swells and sinks rather than jags.
+            val high = 0.015f + 0.20f * (0.55f * pitch + 0.45f * loud.coerceIn(0f, 1f)) * (0.35f + 0.65f * loud.coerceIn(0f, 1f))
+            railTo[k] = 0.5f * high + 0.5f * railTo[(railed - 1).mod(railTo.size)]
+            railAt[k] = time
+            railFor[k] = railed
+            railed++
+        }
+        for (p in pieces) {
+            val first = p.zone * Scene.RAIL
+            val last = (p.zone + p.piece.zones) * Scene.RAIL - 1
+            for (i in first..last) {
+                val k = i % railTo.size
+                val edge = min(i - first, last - i)
+                scene.rail[k] = if (edge == 0 || railFor[k] != i) 0f else {
+                    val age = (time - railAt[k]).coerceAtLeast(0f)
+                    // It springs up, goes a little too far and settles.
+                    val up = 1 - exp(-age / 0.07f) * cos(age * 22f)
+                    railTo[k] * up * min(1f, edge / 2f)
+                }
+            }
+        }
+    }
 
     /**
      * A block waits in a dark glow, about a tenth of what it has in it, until the marble runs over it. Then it is a lamp, in the colour of the note it was
@@ -566,8 +610,14 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 val k = zone % Scene.RING
                 val lit = zone < lastZone && litZone[k] == zone
                 // One colour to a bar of the song, the palette's in their order, so that blocks that sound together look together.
-                val bar = Math.floor((p.on.getOrElse(i) { 0f } + 0.01 - strong) / 4).toInt()
-                val c = colour(bar)
+                // Over the last beats of a bar it goes over into the next.
+                val place = (p.on.getOrElse(i) { 0f } + 0.01f - strong) / 4
+                val bar = Math.floor(place.toDouble()).toInt()
+                val over = ((place - bar) * 4 - 2f).coerceIn(0f, 2f) / 2 * 0.30f
+                val one = colour(bar)
+                val two = colour(bar + 1)
+                for (j in 0..2) blend[j] = one[j] + (two[j] - one[j]) * over
+                val c = blend
                 // Waiting for the marble it glows darkly, at about a tenth.
                 if (!lit) { for (j in 0..2) z[k * 4 + j] = c[j] * IDLE; z[k * 4 + 3] = 0f; continue }
                 val age = time - litAt[k]

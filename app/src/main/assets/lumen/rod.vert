@@ -1,4 +1,4 @@
-// A tower under the track: an upright strip that faces the eye and is shaded as a stack of round sections.
+// A tower under the track: an upright strip that faces the eye and is shaded as a round rod.
 in vec3 aFoot;
 in vec3 aHead;
 in vec2 aCorner;
@@ -13,5 +13,5 @@ void main() {
     vAcross = aCorner.x;
     vDown = aHead.z - p.z;
     vZone = aZone;
-    gl_Position = uView * vec4(p + side * aCorner.x * 0.036, 1.0);
+    gl_Position = uView * vec4(p + side * aCorner.x * 0.011, 1.0);
 }

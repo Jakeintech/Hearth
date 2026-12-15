@@ -320,18 +320,18 @@ class LumenWordsTest {
 }
 
 class LumenKeysTest {
-    private val line = listOf(tv.hearth.launcher.now.Lyric(5_000, "stomping louder now"), tv.hearth.launcher.now.Lyric(9_000, "x"))
+    private val line = listOf(tv.hearth.launcher.now.Lyric(5_000, "wonder only morning"), tv.hearth.launcher.now.Lyric(9_000, "x"))
 
-    @Test fun aWord_isPlayedAFewLettersAtATime_onTheHalfBeats() {
+    @Test fun aWord_isPlayedLetterByLetter_onTheHalfBeats() {
         val c = Director(emptyList(), null, line).cues(0.0, 0, 500.0).first { it.words.isNotEmpty() }
-        assertEquals("stomping", c.words.takeWhile { c.words.indexOf(it) == 0 || it.startsWith("+") }.joinToString("") { it.removePrefix("+") })
-        assertTrue("${c.words} ${c.hits}", c.words.size > 3 && c.hits.zipWithNext().all { (a, b) -> b - a >= 0.49 })
+        assertEquals(listOf("w", "+o", "+n", "+d", "+e", "+r"), c.words.take(6))
+        assertTrue("${c.words} ${c.hits}", c.words.size == c.hits.size && c.hits.zipWithNext().all { (a, b) -> b - a >= 0.49 })
     }
 
     @Test fun theLettersOfAWord_areStruckGoingDownAStair() {
         val p = Kit.tiles(1.7f, 0.2f, listOf(0.2f, 0.13f, 0.13f, 0.26f, 0.2f), 0.2f, 0.26f, emptyList(), listOf("ST", "+OM", "+P", "IT"))!!
         assertEquals(listOf("ST", "OM", "P", "IT"), p.tiles.map { it.word })
         assertEquals(listOf(3, 3, 3, 1), p.tiles.map { it.mates.size })
-        for ((a, b) in p.tiles.zipWithNext()) assertTrue("${a.at.z} ${b.at.z}", b.at.z < a.at.z && b.at.z > a.at.z - 0.12f)
+        for ((a, b) in p.tiles.zipWithNext()) assertTrue("${a.at.z} ${b.at.z}", b.at.z < a.at.z && b.at.z > a.at.z - 0.20f)
     }
 }

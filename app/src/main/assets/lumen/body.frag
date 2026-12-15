@@ -13,6 +13,7 @@ in vec3 vWorld;
 in vec3 vBefore;
 in vec3 vAfter;
 in vec3 vGot;
+uniform float uPart;        // 1 for what stands beside the track
 out vec4 color;
 
 const float IN = 0.85, OUT = 1.50, TOP = 0.50, UNDER = -1.20;
@@ -85,5 +86,12 @@ void main() {
     // A bright bevel just inside the trim, and the trim itself, which is black and shows only what shines on it.
     plastic += (0.012 + 0.16 * vOwn.rgb) * line(abs(edge - 0.0085), 0.0018) * step(q.x, 2.0);
     vec3 black = vec3(0.0035) + vGot * 0.035 + vOwn.rgb * 0.030 + f * 0.06 + spill * 0.10;
-    color = vec4(shown(mix(plastic, black, trim)), 1.0);
+    // The tops of the rails are the line of the song itself, drawn in light.
+    float tune = track * step(0.45, vQ.y) * line(edge, 0.0055);
+    black = mix(black, vOwn.rgb * 1.5 + full * 0.5 * vOwn.a + spill * 0.4, tune);
+    // What stands beside the track is graphite, with its edges lit.
+    vec3 dark = vec3(0.012) * (0.6 + 0.6 * n.z) + vGot * 0.07 + f * 0.05 + vec3(0.05) * gloss + vOwn.rgb * 0.20 * shape;
+    plastic = mix(plastic, dark, uPart);
+    black = mix(black, vOwn.rgb * 1.1 + vec3(0.01), uPart);
+    color = vec4(shown(mix(plastic, black, max(trim, tune))), 1.0);
 }

@@ -521,11 +521,12 @@ internal object Kit {
                 out.add(Part3(Part3.Kind.Hoop, s.p[i] + s.u[i] * 0.055f, s.t[i], s.l[i], s.u[i], z))
                 continue
             }
-            val side = if (bend > 0.02f) -1f else if (bend < -0.02f) 1f else if (z % 2 == 0) 1f else -1f
-            when (z % 4) {
-                1 -> out.add(Part3(Part3.Kind.Drum, s.p[i] + flat * (side * (WALL + 0.11f)) + level * 0.02f, ahead, flat, level, z))
-                2 -> if (abs(bend) < 0.25f) out.add(Part3(Part3.Kind.Wheel, s.p[i] + s.u[i] * 0.262f, s.t[i], s.l[i], s.u[i], z))
-                3 -> out.add(Part3(Part3.Kind.Cymbal, s.p[i] + flat * (side * (WALL + 0.15f)), ahead, flat, level, z))
+            val side = if (bend > 0.02f) -1f else if (bend < -0.02f) 1f else if (z / 2 % 2 == 0) 1f else -1f
+            if (z % 2 == 0) continue
+            when (z / 2 % 4) {
+                0 -> out.add(Part3(Part3.Kind.Drum, s.p[i] + flat * (side * (WALL + 0.11f)) + level * 0.02f, ahead, flat, level, z))
+                1 -> if (abs(bend) < 0.25f) out.add(Part3(Part3.Kind.Wheel, s.p[i] + s.u[i] * 0.262f, s.t[i], s.l[i], s.u[i], z))
+                2 -> out.add(Part3(Part3.Kind.Cymbal, s.p[i] + flat * (side * (WALL + 0.15f)), ahead, flat, level, z))
                 else -> out.add(Part3(Part3.Kind.Chimes, s.p[i] + flat * (side * (WALL + 0.05f)) + level * 0.46f, ahead, flat, level, z))
             }
         }
@@ -681,13 +682,12 @@ internal class Body(piece: Piece) {
         var zone = 0
         piece.funnel?.let { funnel(it, v, f); zone = Funnel.RINGS }
         for (s in piece.spans) {
-            val bevel = 0.0016f
-            val blocks = s.borders.let { b -> (0 until b.size - 1).map { (b[it] + if (it > 0) GAP else 0f) to (b[it + 1] - if (it < b.size - 2) GAP else 0f) } }
+            val blocks = s.borders.let { b -> (0 until b.size - 1).map { b[it] to b[it + 1] } }
             for ((index, block) in blocks.withIndex()) {
             val (begin, stop) = block
             val long = stop - begin
             val k = max(3, (long / (if (piece.name == "loop") 0.030f else 0.045f)).toInt())
-            val at = (listOf(0f, bevel) + (1 until k).map { bevel + (long - 2 * bevel) * it / k } + listOf(long - bevel, long)).map { begin + it }
+            val at = (0..k).map { begin + long * it / k }
             fun frame(a: Float): Array<V> {
                 val x = (a / s.step).coerceIn(0f, s.p.lastIndex - 1e-3f)
                 val j = x.toInt()
@@ -708,20 +708,16 @@ internal class Body(piece: Piece) {
             val base = v.size / FLOATS
             at.forEachIndexed { i, a ->
                 val w = frame(a)
-                val tilt = if (i == 0) -1f else if (i == at.lastIndex) 1f else 0f
-                for (c in ring) {
-                    val y = c[0] - if (tilt != 0f) c[2] * bevel else 0f
-                    val z = c[1] - if (tilt != 0f) c[3] * bevel else 0f
-                    corner(w, y, z, y, z, tilt, c[2], c[3], zone + index + 0.5f, a - begin, stop - a)
-                }
+                for (c in ring) corner(w, c[0], c[1], c[0], c[1], 0f, c[2], c[3], zone + index + 0.5f, a - begin, stop - a)
             }
             for (i in 0 until at.lastIndex) for (j in 0 until m) {
                 val a = base + i * m + j
                 val b = base + i * m + (j + 1) % m
                 for (n in intArrayOf(a, b, a + m, b, b + m, a + m)) f.add(n.toShort())
             }
-            // The two ends of the block: its walls, and its bed up to the groove.
+            // Where the track begins or ends in the air: its walls, and its bed up to the groove. Between blocks there is nothing to close.
             for (last in booleanArrayOf(false, true)) {
+                if (if (last) index < blocks.lastIndex else index > 0) continue
                 val w = frame(if (last) stop else begin)
                 val light = zone + index + 0.5f
                 val e = if (last) 1f else -1f
@@ -932,8 +928,6 @@ internal class Body(piece: Piece) {
 
         /** The room between two letters, for capitals 1 high. */
         private const val SPACE = 0.10f
-        /** Half the gap between two blocks. */
-        private const val GAP = 0.0022f
         private const val ROOF = 0.28f
     }
 }

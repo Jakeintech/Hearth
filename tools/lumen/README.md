@@ -1,55 +1,44 @@
 # LUMEN
 
-A glass marble on an endless run of clear acrylic track, lit from inside by strips of LEDs, built live for whatever song is
-playing. Nothing is rendered ahead of time and nothing comes from the network: the TV works out the track, the marble's motion and
-the light as the music plays.
+A marble, wrapped in the song's cover, on an endless run of lit blocks that is built live for whatever is playing. Nothing is rendered ahead of time, and
+nothing is asked of any service: the TV works out the track, the marble's motion, the light and the camera as the music plays.
 
-This folder is where the track and its look were worked out. The app does not need it to build.
+The app's code is in `app/src/main/java/tv/hearth/launcher/lumen/`, its shaders in `app/src/main/assets/lumen/`. There is no engine and no library: it is
+OpenGL ES 3. This folder holds the first studies, in Python and Blender: the kit of stock pieces and the marble's motion. The app does not need it to
+build, and its look has moved on since (the blocks were clear acrylic then).
 
 | | |
 |---|---|
-| `track.py` | the 22 pieces as numbers: paths, cross-section, light strips, and solid bodies swept along them |
-| `check_kit.py` | checks each: closed solid, strips sealed inside, never uphill, level ends, room for the marble |
-| `ride.py` | the marble's motion, and which speeds each piece works at |
-| `plan.py` | a course from above, and where it would run into itself |
-| `studio.py`, `hero.py` | the pieces in Blender: acrylic, strips, marble, room; and the still the look is set by |
-| `live.py` | the same still drawn with the app's own shaders, to hold beside Blender's |
+| `track.py`, `check_kit.py` | the stock pieces as numbers, and the check that each is sound |
+| `ride.py`, `plan.py` | the marble's motion over them, and a course from above |
+| `studio.py`, `hero.py` | the first look, in Blender |
 
-    python3 check_kit.py                              # numpy
-    python3 ride.py                                   # numpy
-    blender -b -P hero.py -- hero.png 256 100         # Blender 5; a minute on an M5 Pro
-    python3 live.py live.png hero.png                 # numpy, Pillow, moderngl
+## What it goes by
 
-## How it works in the app
+| From | It takes | For |
+|---|---|---|
+| timed lyrics | lines that come back, long gaps | where the choruses and drops are |
+| the words themselves | mood, chants, colours that are sung about | the palette, and how much happens (`Character.kt`) |
+| single words | "down", "spin", "jump", "shake" ... | the move made on that word (`Director.kt`) |
+| the sound | tempo and beat, claps, the leading note, loudness | where everything lies, and what lights, swings and sounds |
+| the last time the song played | notes and fullness, ten times a second, as numbers only | hills as high as the tune, from the first bar |
 
-`app/src/main/java/tv/hearth/launcher/lumen/`, with its shaders in `app/src/main/assets/lumen/`. No engine and no library: OpenGL
-ES 3 and about a thousand lines.
+The scores of songs that have been heard stay on the TV, in the app's own files. No sound is kept.
 
-- **Track.kt** has the same pieces. There are no model files; the app makes the meshes when it starts.
-- **Run.kt** lays track ahead of the marble. It tries each piece the music suggests, rolls the marble over it, and keeps one it can
-  really run that does not touch the rest: calm, level pieces in quiet passages, falls, spirals and jumps in a chorus.
-- **Lumen.kt** shows the marble where the beat says it is, lights the strips and moves the eye.
-- **LumenRenderer.kt** draws it: the run mirrored in the floor, the glare round the lights, and the picture.
+## How it keeps the beat
 
-**On the beat without cheating.** The marble's path and speed come from gravity alone. It is *shown* at about 0.4 of its true speed, so
-that it has the weight of something large, and that share breathes a little so that the marble enters every piece on a beat.
+The marble's path and speed come from gravity alone: a solid ball rolling, with drag, free flight, and bars that give back part of a fall. It is shown at about
+half its true speed. Almost every piece is cut to measure for the speed the marble has as it comes to it, so that each crest, hollow, landing and strike lies where
+the marble will be on a beat (`Kit` in `Track.kt`). `Run.kt` tries pieces, rolls the marble over each, and keeps one that works and touches nothing. The tests
+check that no height is gained from nowhere, that strikes fall on their beats, and that the track never runs through itself.
 
-**Glass without ray tracing.** `body.frag` bends the line of sight as it enters the acrylic and works out, in the cross-section,
-how near it passes a strip or a strip's mirror image in the walls. The lines of light and bright edges come out of that.
+What is not physical: rolling drag is 0.065 of the marble's weight, where glass on plastic has about 0.01. With that a run as long as a song would race away.
 
-## What is not physical
+## To look at it without a song
 
-- Rolling resistance is 0.065 of the marble's weight. Glass on acrylic has about 0.01. With that, a run as long as a song would
-  race away.
-- Two rising pieces are not in the kit. The marble climbs them on the speed it has.
-- A marble that hops off a crest lands without bouncing.
+Install a debug build, then
 
-## Adding a piece
+    adb shell am start -n tv.hearth.launcher/.lumen.LumenPreview --ei seed 7 --es sing "'one line/another line'"
 
-Add it to `MODULES` in `track.py` and to `Kit` in `Track.kt`. It has to start at the origin heading +X, and start and end level. Run
-`check_kit.py` and the app's tests, then give it a place in `Run.wishes`.
-
-To look at Lumen without a song, install a debug build and run
-`adb shell am start -n tv.hearth.launcher/.lumen.LumenPreview --ei seed 7`.
-
-Code and pieces are under the repository's MIT licence. Please do not add music, album art or pictures made from them.
+Code and pieces are under the repository's MIT licence. The letters are set in Outfit (SIL Open Font License, see `THIRD_PARTY_NOTICES.md`). Please do not add
+music, lyrics, album art or pictures made from them.
