@@ -237,20 +237,23 @@ private fun BoxScope.UpNextPage(now: NowPlaying, art: Bitmap?, index: Int, onTab
     }
 }
 
-/** With the marble run behind, the song is a small card in the corner and the scene gets the screen. */
+/**
+ * With the marble run behind, the song is a small card in the corner and the scene gets the screen. It must stay inside
+ * the corner [MarbleWorld] keeps clear, which ends at TITLE_EDGE and TITLE_BOTTOM.
+ */
 @Composable
 private fun BoxScope.MarbleInfo(now: NowPlaying, appName: String, art: Bitmap?) {
     Row(
-        Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 76.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 72.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(art, 112.dp)
-        Column(Modifier.width(430.dp)) {
+        Cover(art, 96.dp)
+        Column(Modifier.width(194.dp)) {
             Chip(appName)
             val (name, detail) = titleParts(now.title)
-            BasicText(name, Modifier.padding(top = 8.dp), style = Type.Hero.copy(fontSize = 32.sp, lineHeight = 35.sp, letterSpacing = (-0.03).em), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            detail?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Type.Callout.copy(fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            BasicText(now.artist, style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(name, Modifier.padding(top = 6.dp), style = Type.Hero.copy(fontSize = 24.sp, lineHeight = 26.sp, letterSpacing = (-0.03).em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            detail?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Type.Callout.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            BasicText(now.artist, style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

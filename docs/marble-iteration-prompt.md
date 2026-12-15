@@ -1,5 +1,8 @@
 # One-shot prompt: iterate the Marble background with ChatGPT as design owner
 
+> Done on 2026-12-15: the design owner passed it at 90/100. What was built, and the numbers, are in
+> [the design record](design/2026-12-15-marble/README.md). The files and faults listed below are from before that.
+
 Paste this into a coding agent that has this repository, Blender, adb access to a TV, and a browser logged in to ChatGPT.
 
 ---

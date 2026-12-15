@@ -61,7 +61,64 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         hits.removeFirst().second
     }
 
-    private var visualizer: Visualizer? = null
+    @Volatile private var visualizer: Visualizer? = null
+
+    /** The beats and the mood of the song, kept only while something asked for them with [follow]. */
+    @Volatile private var clock = BeatClock()
+    @Volatile private var parts = PartFinder()
+    private var follower: Thread? = null
+    @Volatile private var following = false
+    internal val grid: BeatGrid? get() = clock.grid
+    internal val feel: Feel get() = parts.feel
+
+    /** Starts or stops following the beat. It reads the sound about a hundred times a second, so only while it is used. */
+    fun follow(on: Boolean) {
+        following = on
+        if (on) listenForBeats()
+    }
+
+    /** A new song: forget the last one's tempo and loudness. */
+    fun newSong() {
+        clock = BeatClock()
+        parts = PartFinder()
+    }
+
+    private fun listenForBeats() {
+        if (!following || !allowed() || follower?.isAlive == true) return
+        follower = Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            val ear = Ear()
+            val wave = ByteArray(Ear.SAMPLES)
+            val loud = Visualizer.MeasurementPeakRms()
+            var last = 0f
+            var lastLow = 0f
+            var lastAt = 0.0
+            var due = 0.0
+            while (following) {
+                val v = visualizer
+                val at = System.nanoTime() / 1e9
+                // Paused, there is no listener, and it may be closed under us at any moment: wait for the next one.
+                val read = v != null && runCatching { v.getWaveForm(wave) == Visualizer.SUCCESS && v.getMeasurementPeakRms(loud) == Visualizer.SUCCESS }.getOrDefault(false)
+                if (!read) { Thread.sleep(50); continue }
+                val envelope = ear.hear(wave, Math.pow(10.0, loud.mPeak.coerceIn(-9600, 0) / 2000.0).toFloat())
+                if (lastAt == 0.0 || at - lastAt > 0.5) due = at else {
+                    parts.push(ear.fullness, (at - lastAt).toFloat())
+                    // The clock wants even steps: read the envelope off the line between this capture and the last.
+                    while (due <= at) {
+                        val part = ((due - lastAt) / (at - lastAt)).toFloat().coerceIn(0f, 1f)
+                        clock.push(last + (envelope - last) * part, lastLow + (ear.low - lastLow) * part, due)
+                        due += BeatClock.STEP
+                    }
+                }
+                last = envelope
+                lastLow = ear.low
+                lastAt = at
+                val left = 0.0095 - (System.nanoTime() / 1e9 - at)
+                if (left > 0) Thread.sleep((left * 1000).toLong(), ((left * 1e6) % 1000 * 1000).toInt().coerceIn(0, 999_999))
+            }
+        }, "beats").also { it.start() }
+    }
+
     private var captures = 0
     private var peak = PEAK_FLOOR
     private var bassAverage = 0f
@@ -74,7 +131,8 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         visualizer = runCatching {
             Visualizer(0).apply {
                 enabled = false
-                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(Ear.SAMPLES)
+                measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 val rate = Visualizer.getMaxCaptureRate()
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) = Unit
@@ -316,6 +374,16 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
         val l = levels?.takeIf { it.live } ?: return null
         return l.dueHit(android.os.SystemClock.uptimeMillis(), OUTPUT_LAG_MILLIS)
     }
+
+    /** Asks for the beat to be followed, or says it is no longer needed. */
+    internal fun follow(on: Boolean) { levels?.follow(on) }
+
+    internal fun newSong() { levels?.newSong() }
+
+    /** Where the beats fall at the speaker, or null with no steady beat. */
+    internal val grid: BeatGrid? get() = levels?.takeIf { it.live }?.grid?.let { BeatGrid(it.at + OUTPUT_LAG_MILLIS / 1000.0, it.period, it.sure) }
+
+    internal val feel: Feel get() = levels?.takeIf { it.live }?.feel ?: Feel()
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */
     fun band(fraction: Float): Float? {

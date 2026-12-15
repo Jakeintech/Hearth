@@ -57,7 +57,8 @@ fun titleParts(title: String): Pair<String, String?> {
     // "feat. X" and "from X" keep their word; the dashes and brackets that only joined the detail are dropped.
     val keeps = mark == " from " || mark == " feat." || mark == " ft."
     var detail = title.substring(at + if (keeps) 1 else mark.length).trim()
-    if (mark == " (" || mark == " [") detail = detail.trimEnd(')', ']').trim()
+    // "(Let Me Know) - Edit" closes its bracket before the end: there the brackets are dropped and a comma stands for the dash.
+    if (mark == " (" || mark == " [") detail = detail.replace(Regex("[)\\]]\\s*[-\u2013\u2014]\\s*"), ", ").trimEnd(')', ']').trim()
     if (name.isEmpty() || detail.isEmpty()) return title to null
     return name to detail
 }

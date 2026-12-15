@@ -191,9 +191,13 @@ fun PlayerBackground(
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0x59000000)) })
             return@Box
         }
+        if (style == PlayerStyle.Marble) {
+            Marble(colours, seed, animated, pulse, calm, lyrics, playing, position)
+            return@Box
+        }
         HalfRes {
-        if (style == PlayerStyle.Marble) MarbleSky(remember(colours) { marblePalette(colours) }, animated, pulse) else Mesh(colours, animated && style != PlayerStyle.Still, pulse)
-        if (style != PlayerStyle.Still && style != PlayerStyle.Marble) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
+        Mesh(colours, animated && style != PlayerStyle.Still, pulse)
+        if (style != PlayerStyle.Still) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
         when (style) {
             PlayerStyle.Waves -> Waves(seed, playing && animated, animated, colours, pulse)
             PlayerStyle.Spectrum -> Bars(
@@ -205,39 +209,6 @@ fun PlayerBackground(
             else -> Unit
         }
         }
-        if (style == PlayerStyle.Marble) Marble(colours, seed, animated, pulse, calm, lyrics, playing, position)
-    }
-}
-
-/**
- * The room the marble falls through: a dark diagonal gradient from the cover's three colours, three slow clouds of
- * light drifting across it (brighter on the beat), and a soft dark edge. Smooth where the mesh was busy.
- */
-@Composable
-private fun MarbleSky(colours: NowColours, animated: Boolean, pulse: Pulse) {
-    val time = rememberTicker(animated, 100)
-    Canvas(Modifier.fillMaxSize()) {
-        val t = time.value / 1000f
-        fun dark(c: Color, by: Float) = androidx.compose.ui.graphics.lerp(c, Color(0xFF05060C), by)
-        drawRect(
-            Brush.linearGradient(
-                listOf(dark(colours.trio[0], 0.9f), dark(colours.trio[1], 0.86f), dark(colours.trio[2], 0.89f)),
-                Offset.Zero, Offset(size.width, size.height),
-            ),
-        )
-        val kick = pulse.beat()
-        for (i in 0..2) {
-            val centre = Offset(
-                size.width * (0.28f + 0.22f * i + 0.07f * sin(t * 0.07f * (i + 1) + i)),
-                size.height * (0.30f + 0.20f * ((i + 1) % 3) + 0.07f * kotlin.math.cos(t * 0.06f * (i + 2))),
-            )
-            val radius = size.width * (0.30f + 0.12f * i)
-            drawCircle(
-                Brush.radialGradient(listOf(colours.trio[i].copy(alpha = 0.22f + 0.14f * kick), Color.Transparent), centre, radius),
-                radius, centre,
-            )
-        }
-        drawRect(Brush.radialGradient(0.5f to Color.Transparent, 1f to Color(0x66000000), center = Offset(size.width * 0.6f, size.height * 0.5f), radius = size.width * 0.75f))
     }
 }
 

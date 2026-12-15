@@ -85,9 +85,9 @@ code that reads one. To take it away:
   Apps that share no queue have no such tab.
 - **Backgrounds:** a strip to choose the moving picture behind the player: *Colours* (a mesh of the
   artwork's own colours with light drifting over it), *Earth* (the bundled photographs, drifting closer),
-  *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble* (a glass marble hops
-  along glowing pads, one hop per hit in the song; with `--audio-reactive` it follows the real music, without
-  it a drawn pulse) or *Still*. Down on this tab sets how intensely everything moves. The
+  *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble* (a red and white marble
+  runs down a wall of glass tubes and lights one with every beat; with `--audio-reactive` it finds the beat of the
+  real music, without it a steady pulse) or *Still*. Down on this tab sets how intensely everything moves. The
   choice is kept.
 
 **Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the
@@ -191,8 +191,8 @@ Hearth asks for the posters permission the first time it opens. For the Home but
 
 Parts are adapted from [Aerial](https://github.com/pengchujin/aerial-tv) (MIT):
 [notices](THIRD_PARTY_NOTICES.md). Photographs: [NASA](docs/CREDITS.md). Type: [Inter](https://rsms.me/inter/).
-The light layers behind the player (`app/src/main/res/drawable-nodpi/fx_*`: ribbons, ring, marble) were
-generated with an image model for this project.
+The light layers behind the player (`app/src/main/res/drawable-nodpi/fx_*`: ribbons, ring) were generated with an image model
+for this project; the Marble background was [modelled in Blender](docs/design/2026-12-15-marble/README.md).
 
 ## Support
 

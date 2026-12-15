@@ -5,83 +5,215 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.atan2
 
 class MarbleTest {
-    private fun course(seed: Int = 7) = Course(seed)
+    private fun course(seed: Int = 7, stops: Int = 60, feel: Feel = Feel(), period: Float = 0.5f) =
+        Course(seed).also { c -> repeat(stops) { c.lay(feel, period) } }
 
-    @Test fun pads_areTheSameEveryTimeForASeed_andDifferAcrossSeeds() {
-        assertEquals(course(7).x(5), course(7).x(5), 0f)
-        assertEquals(course(7).y(9), course(7).y(9), 0f)
-        assertTrue(course(7).x(5) != course(8).x(5))
+    /** Runs a world to a steady beat of [period], calling [each] after every frame with the time. */
+    private fun play(seed: Int, period: Double, seconds: Double, feel: (Double) -> Feel = { Feel() }, words: WordTrack? = null, frame: Float = 0.033f, each: (MarbleWorld, Double, Int) -> Unit) {
+        val w = MarbleWorld(seed, words)
+        var t = 0.0
+        while (t < seconds) {
+            val landed = w.step(t, frame, BeatGrid(0.13, period, 1f), feel(t), (t * 1000).toLong())
+            each(w, t, landed)
+            t += frame
+        }
     }
 
-    @Test fun pads_runDownTheScreen_alternatingSides() {
+    @Test fun tubes_areTheSameEveryTimeForASeed_andDifferAcrossSeeds() {
+        fun shape(seed: Int) = course(seed).stops.map { it.x to it.y }
+        assertEquals(shape(7), shape(7))
+        assertTrue(shape(7) != shape(8))
+    }
+
+    @Test fun tubes_runDownTheWall_inRows_driftingLeft() {
+        val s = course().stops
+        for (j in 1..s.lastIndex) assertTrue(s[j].y > s[j - 1].y)
+        assertTrue(s.zipWithNext().any { (a, b) -> b.x > a.x } && s.zipWithNext().any { (a, b) -> b.x < a.x })
+        assertTrue(s.last().x < s.first().x - 2f)
+        // Never changing sides on every beat: at least two in a row one way.
+        val ways = s.zipWithNext { a, b -> if (b.x >= a.x) 1 else -1 }
+        assertTrue(ways.windowed(3).none { (a, b, c) -> a == c && a != b && b == 1 })
+    }
+
+    @Test fun tubes_neverCrossOneAnother() {
+        for (seed in 1..12) for (part in Part.entries) for (period in floatArrayOf(0.34f, 0.5f, 0.78f)) {
+            val s = course(seed, 60, Feel(0.5f, part), period).stops
+            for (i in s.indices) for (j in i + 1..minOf(i + 9, s.lastIndex)) {
+                val dx = s[j].x - s[i].x
+                val dy = s[j].y - s[i].y
+                val across = abs(dx * 0.643f + dy * 0.766f)
+                val along = abs(dx * 0.766f - dy * 0.643f)
+                assertTrue("seed $seed $part $period: $i and $j, across $across along $along", across > 0.07f || along > 0.24f)
+            }
+        }
+    }
+
+    @Test fun aWire_joinsTheTubeAboveToTheTubeBelow_andNeverRunsUphill() {
+        for (part in Part.entries) {
+            val c = course(feel = Feel(0.5f, part))
+            val rides = c.stops.indices.mapNotNull { j -> c.ride(j)?.let { j to it } }
+            assertTrue(rides.isNotEmpty())
+            for ((j, r) in rides) {
+                assertEquals(c.stops[j - 1].touchX, r.x(0f), 1e-4f)
+                assertEquals(c.stops[j - 1].touchY, r.y(0f), 1e-4f)
+                assertEquals(c.stops[j].touchX, r.x(1f), 1e-4f)
+                assertEquals(c.stops[j].touchY, r.y(1f), 1e-4f)
+                for (k in 1..50) assertTrue(r.y(k / 50f) >= r.y((k - 1) / 50f))
+            }
+        }
+    }
+
+    @Test fun wires_followTheSong() {
+        fun slope(f: Feel, period: Float) = Course.wire(f, period).let { (run, drop) -> Math.toDegrees(atan2(drop, run).toDouble()) }
+        fun size(f: Feel, period: Float) = Course.wire(f, period).let { (run, drop) -> Math.hypot(run.toDouble(), drop.toDouble()) }
+        val normal = Feel(0.5f, Part.Normal)
+        // Quick songs: short and steep. Slow ones: long and gentle.
+        assertTrue(slope(normal, 0.375f) > slope(normal, 0.5f) && slope(normal, 0.5f) > slope(normal, 0.8f))
+        assertTrue(size(normal, 0.375f) < size(normal, 0.8f))
+        // A quiet passage is the gentlest, a chorus the biggest.
+        assertTrue(slope(Feel(0.2f, Part.Quiet), 0.5f) < 12)
+        assertTrue(size(Feel(0.9f, Part.Chorus), 0.5f) > 1.2 * size(normal, 0.5f))
+    }
+
+    @Test fun aChorus_opensWithAWire() {
+        val c = course(stops = 8)
+        val before = c.stops.size
+        c.lay(Feel(0.9f, Part.Chorus), 0.5f)
+        assertTrue(c.stops[before].ride)
+    }
+
+    @Test fun aRide_takesTheMarbleDownTheWire_andGathersSpeed() {
         val c = course()
-        for (j in 0 until 20) assertTrue(c.y(j + 1) > c.y(j))
-        assertTrue(c.x(0) < 0f)
-        assertTrue((0..20).any { c.x(it) < -0.2f } && (0..20).any { c.x(it) > 0.2f })
+        val r = c.ride(c.stops.indexOfFirst { it.ride })!!
+        val half = r.at(0.5f)
+        val first = Math.hypot((r.x(half) - r.x(0f)).toDouble(), (r.y(half) - r.y(0f)).toDouble())
+        val second = Math.hypot((r.x(1f) - r.x(half)).toDouble(), (r.y(1f) - r.y(half)).toDouble())
+        assertEquals(first, second, 0.1 * first)
+        var last = 0f
+        var early = 0f
+        var late = 0f
+        play(3, 0.5, 30.0) { w, _, landed ->
+            if (w.rolling && landed == 0) { if (w.u < 0.4f) early = maxOf(early, abs(w.x - last)) else if (w.u > 0.6f) late = maxOf(late, abs(w.x - last)) }
+            last = w.x
+        }
+        assertTrue("early $early late $late", late > early)
     }
 
-    @Test fun aFlight_leavesRising_peaksAtTheApex_thenFallsOntoTheNextPad() {
-        val c = course()
-        val out = FloatArray(2)
-        val apex = 0.25f
-        c.flight(3, 0f, apex, out)
-        assertEquals(c.y(3), out[1], 1e-4f)
-        assertEquals(c.x(3), out[0], 1e-4f)
-        c.flight(3, c.riseShare(3, apex), apex, out)
-        assertEquals(c.y(3) - apex, out[1], 1e-4f)
-        c.flight(3, 1f, apex, out)
-        assertEquals(c.y(4), out[1], 1e-4f)
-        assertEquals(c.x(4), out[0], 1e-4f)
-        c.flight(3, c.riseShare(3, apex) / 2, apex, out)
-        assertTrue(out[1] < c.y(3))
-        c.flight(3, 0.95f, apex, out)
-        assertTrue(out[1] > c.y(3))
+    @Test fun ontoASteadyBeat_everyLandingIsOnTheBeat() {
+        for (period in doubleArrayOf(0.36, 0.5, 0.7)) {
+            val off = ArrayList<Double>()
+            play(7, period, 30.0, frame = 0.02f) { _, t, landed -> if (landed > 0 && t > 4) off.add(abs((t - 0.13) / period - Math.rint((t - 0.13) / period)) * period) }
+            assertTrue("${off.size} landings", off.size > 15)
+            assertTrue("worst ${off.max()} at $period", off.max() < 0.04)
+        }
     }
 
-    @Test fun aHit_landsTheMarbleOnTheNextPad_andLightsIt() {
-        // A seed whose first pad is a tube, not a ramp end (a ramp end is not struck).
-        val seed = (1..50).first { !Course(it).isRest(1) }
-        val w = MarbleWorld(seed)
-        repeat(7) { w.step(0.05f) }
-        val before = w.pad
-        w.onset(0.8f, 0.2f)
-        repeat(6) { w.step(0.02f) }
-        assertEquals(before + 1, w.pad)
-        assertTrue((w.glow[before + 1] ?: 0f) > 0.3f)
+    @Test fun ridesStartAndEnd_onBeats() {
+        val s = course().stops
+        for (j in 1..s.lastIndex) if (s[j].ride) {
+            assertEquals(Math.rint(s[j].beat), s[j].beat, 1e-9)
+            assertEquals(Math.rint(s[j - 1].beat), s[j - 1].beat, 1e-9)
+        }
     }
 
-    @Test fun withNoHits_itKeepsFalling_neverStandingStill() {
+    @Test fun theMarble_landsOnTopOfEachTube_andBouncesBetween() {
+        var rose = false
+        var pad = 0
+        play(7, 0.5, 20.0, frame = 0.01f) { w, _, landed ->
+            if (landed > 0) {
+                val s = w.course.stops[w.pad]
+                assertTrue(abs(w.x - s.touchX) < 0.02f && abs(w.y - s.touchY) < 0.03f)
+                pad = w.pad
+            } else if (!w.rolling && w.y < w.course.stops[pad].touchY - 0.02f) rose = true
+        }
+        assertTrue(rose)
+    }
+
+    @Test fun nothingEverPassesBehindTheTitle() {
+        val parts = listOf(Feel(), Feel(0.9f, Part.Chorus), Feel(0.2f, Part.Quiet), Feel(0.7f))
+        for (seed in 1..20) for (period in doubleArrayOf(0.34, 0.42, 0.5, 0.62, 0.78)) {
+            play(seed, period, 90.0, { parts[(it / 14).toInt() % 4] }) { w, t, _ ->
+                for (j in maxOf(0, w.pad - 14)..minOf(w.course.stops.lastIndex, w.pad + 10)) {
+                    val s = w.course.stops[j]
+                    val hidden = w.screenX(s.x - TUBE_HALF_W) < 0.355f * WIDE && w.screenX(s.x + TUBE_HALF_W) > 0f &&
+                        w.screenY(s.y - TUBE_HALF_H) < 0.34f && w.screenY(s.y + TUBE_HALF_H) > MarbleWorld.TITLE_TOP
+                    assertTrue("seed $seed period $period at $t: tube $j at ${w.screenX(s.x) / WIDE}, ${w.screenY(s.y)}", !hidden)
+                }
+                assertTrue(w.screenX(w.x) > 0.355f * WIDE || w.screenY(w.y) > 0.345f)
+            }
+        }
+    }
+
+    @Test fun theMarble_staysWellInsideTheScreen_withTheCourseAheadInView() {
+        val parts = listOf(Feel(), Feel(0.9f, Part.Chorus), Feel(0.2f, Part.Quiet), Feel(0.7f))
+        var frames = 0
+        var enough = 0
+        for (seed in 1..10) for (period in doubleArrayOf(0.36, 0.5, 0.7)) play(seed, period, 60.0, { parts[(it / 14).toInt() % 4] }) { w, t, _ ->
+            val x = w.screenX(w.x) / WIDE
+            val y = w.screenY(w.y)
+            // The camera needs a moment to settle at the start.
+            if (t > 3) assertTrue("seed $seed period $period at $t: $x, $y", x in 0.25f..0.95f && y in 0.15f..0.75f)
+            frames++
+            val ahead = (w.pad + 1..w.course.stops.lastIndex).count { w.screenY(w.course.stops[it].y) < 1f && w.screenX(w.course.stops[it].x) in 0f..WIDE }
+            if (ahead >= 5) enough++
+        }
+        assertTrue("5 tubes ahead in ${100 * enough / frames}% of frames", enough > 0.85 * frames)
+    }
+
+    @Test fun theCamera_isSmooth() {
+        var last = 0f to 0f
+        var worst = 0f
+        play(5, 0.5, 60.0, frame = 0.033f) { w, t, _ ->
+            if (t > 1) worst = maxOf(worst, maxOf(abs(w.camX - last.first), abs(w.camY - last.second)) / 0.033f)
+            last = w.camX to w.camY
+        }
+        assertTrue("fastest $worst screens a second", worst < 0.6f)
+    }
+
+    @Test fun aStruckTube_lightsAtOnce_sinksUnderTheNext_andDiesAway() {
+        play(7, 0.5, 20.0) { w, _, landed ->
+            if (landed > 0) assertTrue(w.light(w.pad) > 0.9f)
+            assertEquals(0f, w.light(w.pad + 1), 0f)
+            if (w.pad > 12) {
+                assertTrue(w.light(w.pad - 3) > 0.5f && w.light(w.pad - 3) < 0.8f)
+                assertEquals(0f, w.light(w.pad - 12), 0f)
+            }
+        }
+    }
+
+    @Test fun neighbouringTubes_areRelatedInColour() {
+        val s = course().stops
+        for (j in 1..s.lastIndex) assertTrue((s[j].hue - s[j - 1].hue).mod(360f) in 4f..31f)
+    }
+
+    @Test fun withNothingHeard_itKeepsGoing() {
         val w = MarbleWorld(7)
-        repeat(100) { w.step(0.05f) }
-        assertTrue(w.pad >= 8)
+        repeat(100) { w.step(it * 0.05, 0.05f) }
+        assertTrue(w.pad >= 7)
     }
 
-    @Test fun theCameraFollowsTheMarbleDown() {
+    @Test fun paused_theMarbleWaits() {
         val w = MarbleWorld(7)
-        repeat(100) { w.step(0.05f) }
-        assertTrue(w.camY > 3f)
-        assertTrue(Math.abs(w.camY - w.y) < 1.5f)
+        repeat(40) { w.step(it * 0.05, 0.05f) }
+        val at = w.x to w.y
+        repeat(40) { w.step(2 + it * 0.05, 0.05f, playing = false) }
+        assertEquals(at, w.x to w.y)
     }
 
-    @Test fun glowAndRingsAndNotes_dieAway() {
-        val w = MarbleWorld(7)
-        repeat(20) { w.step(0.05f) }
-        w.onset(0.9f, 0.5f)
-        repeat(8) { w.step(0.02f) }
-        assertTrue(w.glow.isNotEmpty())
-        repeat(100) { w.step(0.05f) }
-        assertTrue(w.rings.size <= 4 && w.notes.size <= 4)
+    @Test fun preview_hasTheMarbleMidRun() {
+        assertTrue(MarbleWorld.preview(3).pad > 3)
     }
 
-    @Test fun aLanding_squashesTheMarble_thenItRecovers() {
-        val w = MarbleWorld(7)
-        repeat(60) { w.step(0.05f) }
-        var peak = 0f
-        repeat(60) { w.step(0.02f); peak = maxOf(peak, w.squash) }
-        assertTrue(peak > 0.5f)
-        assertTrue(w.squash < peak)
+    @Test fun theMarbleTurns_asItRolls_theWayItIsGoing() {
+        var last = 0f
+        play(7, 0.5, 20.0) { w, _, landed ->
+            if (landed == 0 && w.roll != last) assertEquals(w.course.stops[w.pad + 1].x >= w.course.stops[w.pad].x, w.roll > last)
+            last = w.roll
+        }
     }
 
     @Test fun onsetDetector_findsAJump_andIgnoresSteadySound() {
@@ -107,74 +239,6 @@ class MarbleTest {
         assertNotNull(d.feed(b, t + 50))
         assertNull(d.feed(a, t + 100))
         assertNull(d.feed(b, t + 150))
-    }
-
-    @Test fun ontoASteadyBeat_theMarbleLandsOnTheBeats() {
-        val w = MarbleWorld(7)
-        var t = 0f
-        var pad = 0
-        val landings = ArrayList<Float>()
-        while (t < 14f) {
-            // A kick every half second, exactly.
-            if (Math.abs(t / 0.5f - Math.round(t / 0.5f)) < 0.001f) w.onset(0.9f, 0.1f)
-            w.step(0.01f)
-            t += 0.01f
-            if (w.pad != pad) { pad = w.pad; if (t > 9f) landings.add(t) }
-        }
-        assertTrue("landings ${landings.size}", landings.size >= 8)
-        for (l in landings) {
-            val off = Math.abs(l / 0.5f - Math.round(l / 0.5f)) * 0.5f
-            assertTrue("landing at $l is $off off the beat", off < 0.04f)
-        }
-    }
-
-    @Test fun downARail_theMarbleRolls_andGathersSpeed() {
-        val w = MarbleWorld(7)
-        // Find a rail: fall until the next pad is a rest pad.
-        var guard = 0
-        while (!w.rolling && guard++ < 4000) w.step(0.01f)
-        assertTrue(w.rolling)
-        val from = w.pad
-        val c = w.course
-        val seen = ArrayList<Float>()
-        while (w.pad == from && guard++ < 8000) { w.step(0.01f); seen.add(w.x) }
-        // On the way down the track it never rises above its start (no hopping) and it turns.
-        assertTrue(w.roll != 0f)
-        val early = Math.abs(seen[seen.size / 4] - seen[0])
-        val late = Math.abs(seen.last() - seen[seen.size * 3 / 4])
-        assertTrue("early $early late $late", late > early)
-        assertTrue(c.y(from + 1) > c.y(from))
-    }
-
-    @Test fun theEndOfARamp_isNotALanding_andTheMarbleCarriesOnTheSameWay() {
-        val c = course(7)
-        var checked = 0
-        for (j in 2..60) if (c.isRest(j - 1) && !c.isRest(j)) {
-            val ran = c.x(j - 1) - c.x(j - 2)
-            val onward = c.x(j) - c.x(j - 1)
-            assertTrue("pad $j runs on past the ramp end", ran * onward > 0f)
-            checked++
-        }
-        assertTrue(checked > 0)
-        val w = MarbleWorld(7)
-        var guard = 0
-        while (!w.rolling && guard++ < 4000) w.step(0.01f)
-        val ramp = w.pad + 1
-        while (w.pad != ramp && guard++ < 8000) w.step(0.01f)
-        assertTrue("no ring on a ramp end", w.rings.none { it.pad == ramp })
-        assertTrue("no glow struck on a ramp end", (w.glow[ramp] ?: 0f) < 0.3f)
-        assertTrue(w.squash < 0.05f)
-    }
-
-    @Test fun preview_hasTheMarbleMidRun() {
-        assertTrue(MarbleWorld.preview(3).pad > 0)
-    }
-
-    @Test fun aLivelierSong_movesTheDustFaster() {
-        val calm = MarbleWorld(1).also { it.mood = 0f }
-        val driving = MarbleWorld(1).also { it.mood = 1f }
-        repeat(10) { calm.step(0.05f); driving.step(0.05f) }
-        assertTrue(driving.dust[0][1] < calm.dust[0][1] || driving.dust[0][1] > 0.9f)
     }
 }
 
@@ -206,47 +270,20 @@ class WordTrackTest {
         assertTrue(track.weight(1) > track.weight(0))
     }
 
-    private fun run(position: (Float) -> Long, seconds: Float, playing: Boolean = true): MarbleWorld {
-        val w = MarbleWorld(5, WordTrack.of(song))
-        var t = 0f
-        while (t < seconds) { w.step(0.02f, position(t), playing); t += 0.02f }
-        return w
-    }
-
-    @Test fun itLandsOnAWord_atTheTimeTheWordIsSung() {
-        val track = WordTrack.of(song)
-        val w = MarbleWorld(5, track)
-        // Play from half a second before the first word.
-        var padAt = -1L
-        var t = 0f
-        while (t < 3f) {
-            val pos = 500L + (t * 1000).toLong()
-            val before = w.pad
-            w.step(0.01f, pos, true)
-            if (before == 0 && w.pad == 1 && padAt < 0 && w.onAWord.not()) padAt = pos
-            t += 0.01f
+    @Test fun quickWords_bringLandingsOnTheHalfBeat_andStillOnTheGrid() {
+        // Four words a second against two beats a second.
+        val quick = WordTrack.of((0 until 20).map { Lyric(it * 2_000L, "one two three four five six seven eight") })
+        fun count(words: WordTrack?): Int {
+            val w = MarbleWorld(5, words)
+            var t = 0.0
+            while (t < 30) { w.step(t, 0.02f, BeatGrid(0.0, 0.5, 1f), Feel(), (t * 1000).toLong()); t += 0.02 }
+            for (s in w.course.stops) assertEquals(Math.rint(s.beat * 2), s.beat * 2, 1e-9)
+            // A landing between beats is always followed by one on the beat: the run never stays half a beat out.
+            for ((a, b) in w.course.stops.zipWithNext()) if (a.beat % 1.0 != 0.0) assertEquals(0.0, b.beat % 1.0, 1e-9)
+            return w.pad
         }
-        // The first landing that is timed to a word falls within a frame or two of the first word.
-        assertTrue("landed at $padAt", padAt >= 0)
-    }
-
-    @Test fun beforeTheFirstWord_itFollowsTheBeat_notStandingStill() {
-        val w = MarbleWorld(5, WordTrack.of(song))
-        repeat(40) { w.step(0.05f, 0L, true); if (it % 6 == 0) w.onset(0.7f, 0.2f) }
-        assertTrue(w.pad >= 4)
-        assertTrue(!w.onAWord)
-    }
-
-    @Test fun pausedOnAWord_theMarbleWaits() {
-        val w = run({ 1_000L }, 1f, playing = false)
-        assertEquals(0, w.pad)
-    }
-
-    @Test fun seekingFarAway_forgetsTheFlightTimedToTheOldWord() {
-        val w = MarbleWorld(5, WordTrack.of(song))
-        repeat(30) { w.step(0.02f, 700L, true) }
-        assertTrue(w.onAWord)
-        w.step(0.02f, 8_000L, true)
-        assertTrue(!w.onAWord)
+        val plain = count(null)
+        val sung = count(quick)
+        assertTrue("$sung landings against $plain", sung > plain * 1.2)
     }
 }

@@ -12,6 +12,7 @@ class TitlePartsTest {
     @Test fun brackets_loseTheirBrackets() {
         assertEquals("Without You" to "feat. Usher", titleParts("Without You (feat. Usher)"))
         assertEquals("Song" to "Live", titleParts("Song [Live]"))
+        assertEquals("If You're Too Shy" to "Let Me Know, Edit", titleParts("If You're Too Shy (Let Me Know) - Edit"))
     }
 
     @Test fun featAndFrom_keepTheirWord() {
