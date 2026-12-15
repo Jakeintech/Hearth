@@ -92,7 +92,7 @@ internal class Character(val mood: Mood?, val sure: Float, val sung: List<Float>
             val order = scores.entries.sortedByDescending { it.value }
             val size = sqrt(words.size.toFloat())
             val sure = (order[0].value / size * 1.1f).coerceIn(0f, 1f) * (0.5f + 0.5f * min(1f, (order[0].value - order[1].value) / (0.25f * order[0].value + 0.1f)))
-            val mood = order[0].key.takeIf { sure > 0.26f }
+            val mood = order[0].key.takeIf { sure > 0.19f }
             val hues = counts.filterKeys { it in HUES }.entries.groupBy({ HUES.getValue(it.key) }, { it.value }).mapValues { it.value.sum() }.filterValues { it >= 3 }.entries.sortedByDescending { it.value }.map { it.key }
             val groove = (0.30f + 0.35f * chant + 0.14f * (pace - 1.4f) + (mood?.lift ?: 0f)).coerceIn(0f, 1f)
             return Character(mood, sure, hues, groove)

@@ -52,13 +52,34 @@ internal fun lightOf(t: Tone): FloatArray {
  * Directs the run for one song: keeps track laid ahead of the marble, shows the marble where the beat says it is, lights the
  * strips and moves the eye. Called on the drawing thread; new track is worked out on a thread of its own.
  */
-internal class Show(seed: Int, private val pulse: Pulse, private val file: File? = null, seconds: Int = 0) {
+internal class Show(private val seed: Int, private val pulse: Pulse, private val file: File? = null, seconds: Int = 0) {
     private val run = Run(seed)
 
     /** What is written down of the song this time, and what was the last time. */
     private val score = if (seconds > 0) Score(seconds) else null
     @Volatile private var known: Score? = null
-    @Volatile private var director = Director(emptyList(), null)
+    @Volatile private var director = Director(emptyList(), null, seed = seed)
+    @Volatile private var lines: List<Lyric> = emptyList()
+
+    /** The line on the wall and the one after it, drawn ahead by the thread that lays the track. */
+    private val walls = java.util.concurrent.ConcurrentHashMap<Int, WallText>()
+    @Volatile var face: android.graphics.Typeface? = null
+
+    private fun paintAhead() {
+        val now = position()
+        val all = lines
+        if (now < 0 || all.isEmpty() || face == null) return
+        val at = all.indexOfLast { it.atMillis <= now + 200 }.coerceAtLeast(0)
+        for (i in walls.keys) if (i < at || i > at + 2) walls.remove(i)
+        for (i in at..min(at + 1, all.lastIndex)) {
+            if (walls.containsKey(i)) continue
+            val words = all[i].text.split(' ').filter { it.isNotBlank() }
+            if (words.none { w -> w.any(Char::isLetterOrDigit) }) continue
+            val next = all.getOrNull(i + 1)?.atMillis
+            val starts = tv.hearth.launcher.now.wordStarts(words, all[i].atMillis, next)
+            walls[i] = WallText(words, starts, min(next ?: Long.MAX_VALUE, starts.last() + 2_500), face)
+        }
+    }
     @Volatile var lyrics: List<Lyric>? = null
         set(value) { if (field !== value) { field = value; plan() } }
 
@@ -70,7 +91,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val heard = known?.takeIf { it.known > 0.6f }?.moments().orEmpty()
         val moments = (said + heard.filter { h -> said.none { abs(it.at - h.at) < 9_000 } }).sortedBy { it.at }
         character = Character.of(lyrics)
-        director = Director(moments, known, lyrics.orEmpty(), character.groove)
+        director = Director(moments, known, lyrics.orEmpty(), character.groove, seed, character.mood)
+        lines = lyrics.orEmpty()
         dress()
         if (Log.isLoggable("HearthSync", Log.DEBUG)) Log.d("HearthSync", "lumen plan: said ${said.map { it.at / 1000 }} heard ${heard.map { it.at / 1000 }} known ${known?.known}")
     }
@@ -98,6 +120,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         if (known != null) plan()
         while (!closed) {
             val ahead = synchronized(run.lock) { run.placed.lastOrNull()?.beat ?: -1.0 }
+            paintAhead()
             if (ahead < beat + AHEAD) run.lay(ask) else Thread.sleep(15)
         }
         // Kept if it is better than what there was.
@@ -194,6 +217,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         eye(scene, s, ahead, behind, pieces, feel.part, dt)
         ride(scene, s, trail, front, pieces, dt)
         dance(scene, s, pieces, feel.energy, feel.part, dt)
+        wall(scene, at, dt)
+        strings(scene, dt)
         stage(scene, feel.energy, feel.part, dt)
         sparks(scene, ball, s, dt)
         light(scene, s, pieces, feel.energy, feel.part, dt)
@@ -393,6 +418,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                     else -> arrayOf(Shot.Drone, Shot.Side, Shot.Orbit, Shot.Drone, Shot.Front)
                 }
                 shot = some[shots % some.size]
+                // From above there is no wall to read the words on.
+                if (shot == Shot.Above && lines.isNotEmpty()) shot = Shot.Orbit
                 shotSince = hand.beat
             }
         }
@@ -418,6 +445,65 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         scene.up = mix(up, V(a[6], a[7], a[8]), k).unit()
         val wide = when (shot) { Shot.Drone -> 0.44f; Shot.Above -> 0.42f; Shot.Side -> scene.wide; else -> 0.38f }
         scene.wide = lens.to(wide, dt)
+    }
+
+    private val wallTurn = Follow(0.30f)
+    private val wallHigh = Follow(0.30f)
+    private val wallSize = Follow(0.30f)
+    private var wallNow = 0f
+    private var wallMuch = 0f
+
+    /** Keeps the line being sung on the stretch of wall the eye is turned to; it glides round after the view. */
+    private fun wall(scene: Scene, at: Long, dt: Float) {
+        val line = if (at < 0) null else walls.values.filter { it.from <= at + 120 && at < it.until }.maxByOrNull { it.from }
+        wallMuch += ((if (line != null) 1f else 0f) - wallMuch) * (1 - exp(-dt / 0.10f))
+        if (line != null) { scene.wallText = line.picture; scene.wallSung = line.sung(at) }
+        scene.wallMuch = wallMuch
+        // Where the upper part of the view meets the wall.
+        val f = (scene.look - scene.eye).unit()
+        val right = f.cross(scene.up).unit()
+        val d = (f + right.cross(f) * (scene.wide * 0.44f) + right * (scene.wide * 0.16f)).unit()
+        val o = scene.eye - scene.middle
+        val a = d.x * d.x + d.y * d.y + 1e-4f
+        val b = o.x * d.x + o.y * d.y
+        val t = ((-b + sqrt(max(0f, b * b - a * (o.x * o.x + o.y * o.y - 2.6f * 2.6f)))) / a).coerceIn(0.5f, 6f)
+        var turn = atan2(o.y + d.y * t, o.x + d.x * t)
+        while (turn - wallNow > PI) turn -= (2 * PI).toFloat()
+        while (turn - wallNow < -PI) turn += (2 * PI).toFloat()
+        wallNow = turn
+        scene.wallTurn = wallTurn.to(turn, dt)
+        scene.wallHigh = wallHigh.to(scene.eye.z + (d.z * t).coerceIn(-2.2f, 2.0f), dt)
+        // As large in the picture however near the wall is: a little over half its width.
+        scene.wallSize = wallSize.to(t * scene.wide * 16 / 9 * 0.60f, dt)
+        // Paint that shows: the colour that stands against the track's, bright.
+        val c = lightOf(shades.side(1))
+        for (j in 0..2) scene.paint[j] = min(1f, sqrt(c[j]) * 0.85f + 0.22f)
+    }
+
+    private val plucked = FloatArray(6)
+    private val waves = FloatArray(6) { 30f }
+    private val turns = FloatArray(6)
+
+    /** Six strings, tuned as a guitar's. The note that is heard sounds the string it would be played on, stopped as short as it is high; the bass, the low two. */
+    private fun strings(scene: Scene, dt: Float) {
+        for (i in 0..5) plucked[i] *= exp(-dt / 0.38f)
+        val tune = pulse.tune
+        if (tune != null && tune.sure > 0.22f) {
+            val i = OPEN.indexOfLast { it <= tune.midi }.coerceAtLeast(0)
+            plucked[i] = max(plucked[i], (0.35f + 0.75f * tune.strength).coerceAtMost(1f))
+            // Twice as many waves to an octave, as there are on a string stopped half way.
+            waves[i] = 16f * 2f.pow((tune.midi - OPEN[0]) / 24f)
+        } else if (!pulse.live && time - noteAt < dt * 1.5f) {
+            val i = (lastBeat * 5 % 6).toInt()
+            plucked[i] = 1f
+            waves[i] = 16f * 2f.pow((OPEN[i] + 4 - OPEN[0]) / 24f)
+        }
+        pulse.band(0.03f)?.let { plucked[0] = max(plucked[0], 0.8f * it * it) }
+        pulse.band(0.10f)?.let { plucked[1] = max(plucked[1], 0.7f * it * it) }
+        for (i in 0..5) {
+            turns[i] = (turns[i] + dt * (34f + 7f * i)) % (2 * PI).toFloat()
+            scene.strings[i * 3] = plucked[i]; scene.strings[i * 3 + 1] = waves[i]; scene.strings[i * 3 + 2] = turns[i]
+        }
     }
 
     private val lean = Follow(0.20f)
@@ -561,8 +647,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         while (railed <= now) {
             val k = railed % railTo.size
             // Half of it is what was there before, so that it swells and sinks rather than jags.
-            val high = 0.015f + 0.20f * (0.55f * pitch + 0.45f * loud.coerceIn(0f, 1f)) * (0.35f + 0.65f * loud.coerceIn(0f, 1f))
-            railTo[k] = 0.5f * high + 0.5f * railTo[(railed - 1).mod(railTo.size)]
+            val high = 0.010f + 0.135f * (0.55f * pitch + 0.45f * loud.coerceIn(0f, 1f)) * (0.35f + 0.65f * loud.coerceIn(0f, 1f))
+            railTo[k] = 0.3f * high + 0.7f * railTo[(railed - 1).mod(railTo.size)]
             railAt[k] = time
             railFor[k] = railed
             railed++
@@ -575,9 +661,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 val edge = min(i - first, last - i)
                 scene.rail[k] = if (edge == 0 || railFor[k] != i) 0f else {
                     val age = (time - railAt[k]).coerceAtLeast(0f)
-                    // It springs up, goes a little too far and settles.
-                    val up = 1 - exp(-age / 0.07f) * cos(age * 22f)
-                    railTo[k] * up * min(1f, edge / 2f)
+                    // It rises once the marble is by, and stays.
+                    val up = (1 - exp(-max(0f, age - 0.05f) / 0.16f))
+                    railTo[k] * up * (edge / 5f).coerceAtMost(1f).let { it * it * (3 - 2 * it) }
                 }
             }
         }
@@ -667,6 +753,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 16.0
         const val IDLE = 0.10f
+
+        /** E A D G B E, as notes. */
+        val OPEN = intArrayOf(40, 45, 50, 55, 59, 64)
         val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "loop")
     }
 }
@@ -690,15 +779,24 @@ private object Config : GLSurfaceView.EGLConfigChooser {
 private class LumenSurface(context: Context) : GLSurfaceView(context) {
     var show: Show? = null
 
+    private companion object {
+        /** How many lines this TV has been found to manage. */
+        var lines = 720
+    }
+
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(Config)
         // Most of the picture is soft light. The TV's own scaler stretches it over the panel for nothing; the words over it are
         // drawn apart from this, at full size.
-        val lines = android.provider.Settings.Global.getInt(context.contentResolver, "hearth_lumen_lines", 720)
+        val set = android.provider.Settings.Global.getInt(context.contentResolver, "hearth_lumen_lines", 0)
+        if (set > 0) lines = set
         holder.setFixedSize(lines * 16 / 9, lines)
         preserveEGLContextOnPause = true
-        setRenderer(LumenRenderer(context.assets) { scene, dt -> show?.update(scene, dt) })
+        setRenderer(LumenRenderer(context.assets, { mean ->
+            // Too slow for this chip: draw it smaller. It is not made larger again, for a picture that keeps changing its size is worse than a soft one.
+            if (set == 0 && mean > 0.0345f && lines > 450) post { lines = max(450, lines * 8 / 9 / 2 * 2); holder.setFixedSize(lines * 16 / 9, lines) }
+        }) { scene, dt -> show?.update(scene, dt) })
         isFocusable = false
     }
 }
@@ -716,6 +814,8 @@ private fun outlines(context: Context): (String) -> List<FloatArray> {
     return { word ->
         val path = android.graphics.Path()
         synchronized(paint) { paint.getTextPath(word, 0, word.length, 0f, 0f, path) }
+        // The strokes of a letter lie over one another in this kind of font; joined, they have one outline.
+        path.op(android.graphics.Path(path), android.graphics.Path.Op.UNION)
         val measure = android.graphics.PathMeasure(path, true)
         val out = ArrayList<FloatArray>()
         val at = FloatArray(2)
@@ -756,6 +856,7 @@ internal fun Lumen(
     val context = LocalContext.current
     val show = remember(seed, pulse) { Show(seed, pulse, File(context.filesDir, "lumen/$seed.score"), seconds) }
     DisposableEffect(show) {
+        if (show.face == null) show.face = androidx.core.content.res.ResourcesCompat.getFont(context, tv.hearth.launcher.R.font.outfit)
         if (Letters.outline == null) Letters.outline = outlines(context.applicationContext)
         pulse.follow(true)
         pulse.hearNotes(true)

@@ -335,3 +335,13 @@ class LumenKeysTest {
         for ((a, b) in p.tiles.zipWithNext()) assertTrue("${a.at.z} ${b.at.z}", b.at.z < a.at.z && b.at.z > a.at.z - 0.20f)
     }
 }
+
+class LumenSongTest {
+    @Test fun everySong_hasAnOrderOfItsOwn() {
+        fun order(seed: Int, mood: Mood?) = Director(emptyList(), null, seed = seed, mood = mood).cues(0.0, -1, 500.0, 200.0).map { it.kind }
+        assertEquals(order(3, Mood.Sad), order(3, Mood.Sad))
+        assertTrue((1..20).map { order(it, null) }.distinct().size > 17)
+        fun share(mood: Mood, vararg k: Cue.Kind) = (1..40).sumOf { s -> order(s, mood).count { it in k } }
+        assertTrue(share(Mood.Fierce, Cue.Kind.Dip, Cue.Kind.Loop) > share(Mood.Dreamy, Cue.Kind.Dip, Cue.Kind.Loop))
+    }
+}

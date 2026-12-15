@@ -21,6 +21,20 @@ internal class Scene {
     val beamLight = FloatArray(BEAMS * 3)
     val ring = FloatArray(3)
 
+    /** The line of the song that is on the wall, how much of it has been sung, how plainly it shows, where it is, and its paint. */
+    var wallText: android.graphics.Bitmap? = null
+    var wallSung = 0f
+    var wallMuch = 0f
+    var wallTurn = 0f
+    var wallHigh = 0f
+
+    /** Half its width, in metres. */
+    var wallSize = 1f
+    val paint = FloatArray(3)
+
+    /** The six strings: swing, waves and turn of each. */
+    val strings = FloatArray(18)
+
     /** The first four colours of the song, for the towers. */
     val palette = FloatArray(12)
 
@@ -66,7 +80,7 @@ internal class Scene {
  * Draws the run with OpenGL ES 3, in passes sized for a television's chip: the room in the light of the lit blocks, small; those blocks,
  * small, for the glow round them; then the picture, full size and smoothed by the hardware.
  */
-internal class LumenRenderer(private val assets: AssetManager, private val update: (Scene, Float) -> Unit) : GLSurfaceView.Renderer {
+internal class LumenRenderer(private val assets: AssetManager, private val pace: (Float) -> Unit = {}, private val update: (Scene, Float) -> Unit) : GLSurfaceView.Renderer {
     private class Mesh(val array: Int, val count: Int, val buffers: IntArray)
     private class Target(val frame: Int, val texture: Int, val w: Int, val h: Int)
 
@@ -93,6 +107,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var w = 1
     private var h = 1
     private var last = 0L
+    private var paced = 0f
+    private var pacedFrames = 0
+    private var settled = 0
     private val zoneData = floats(Scene.RING * 4)
     private val rodData = floats(40 * 6 * 9)
     private val places = HashMap<String, Int>()
@@ -119,6 +136,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         rod = program("rod.vert", "rod.frag")
         spark = program("spark.vert", "spark.frag")
         beam = program("beam.vert", "beam.frag")
+        wall = program("wall.vert", "wall.frag")
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
         corners = ids[0]
@@ -166,6 +184,17 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glGenVertexArrays(1, ids, 0)
+        wallArray = ids[0]
+        walled = null
+        covered = null
+        glGenTextures(1, ids, 0)
+        wallTexture = ids[0]
+        glBindTexture(GL_TEXTURE_2D, wallTexture)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
         glGenTextures(1, ids, 0)
         railTexture = ids[0]
         glBindTexture(GL_TEXTURE_2D, railTexture)
@@ -185,6 +214,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         w = width
         h = height
+        settled = 0
+        if (this::behind.isInitialized) for (t in listOf(behind, glareA, glareB)) { glDeleteFramebuffers(1, intArrayOf(t.frame), 0); glDeleteTextures(1, intArrayOf(t.texture), 0) }
         behind = target(width / 5, height / 5)
         glareA = target(width / 6, height / 6)
         glareB = target(width / 6, height / 6)
@@ -195,6 +226,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         val now = System.nanoTime()
         val dt = if (last == 0L) 1f / 60 else ((now - last) / 1e9f).coerceIn(0f, 0.1f)
         last = now
+        // Every couple of seconds, how long a frame has been taking.
+        paced += dt
+        if (++pacedFrames >= 50) { if (settled++ > 0) pace(paced / pacedFrames); paced = 0f; pacedFrames = 0 }
         val s = scene
         update(s, dt)
         made = 0
@@ -271,6 +305,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform1i(place(copy, "uFrom"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
+        words(all)
         lines(all)
         glDisable(GL_BLEND)
         glEnable(GL_DEPTH_TEST)
@@ -329,6 +364,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glActiveTexture(GL_TEXTURE0)
         glUniformMatrix4fv(place(body, "uView"), 1, false, view, 0)
         glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
+        glUniform3fv(place(body, "uString"), 6, scene.strings, 0)
+        glUniform3f(place(body, "uWay"), scene.ballTangent.x, scene.ballTangent.y, scene.ballTangent.z)
         glUniform3f(place(body, "uBall"), scene.ball.x - scene.eye.x, scene.ball.y - scene.eye.y, scene.ball.z - scene.eye.z)
         light(body)
         glEnable(GL_CULL_FACE)
@@ -369,6 +406,36 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var sorted: List<Pair<Placed, Float>> = emptyList()
     private var sortedFor: List<Placed>? = null
     private var sortedEye: V? = null
+
+    private var wall = 0
+    private var wallArray = 0
+    private var wallTexture = 0
+    private var walled: android.graphics.Bitmap? = null
+
+    /** The words on the wall, behind everything but the wall. */
+    private fun words(view: FloatArray) {
+        val s = scene
+        val text = s.wallText ?: return
+        if (s.wallMuch < 0.02f) return
+        glBindTexture(GL_TEXTURE_2D, wallTexture)
+        if (text !== walled) {
+            walled = text
+            android.opengl.GLUtils.texImage2D(GL_TEXTURE_2D, 0, text, 0)
+            glGenerateMipmap(GL_TEXTURE_2D)
+        }
+        glUseProgram(wall)
+        glUniform1i(place(wall, "uWords"), 0)
+        glUniformMatrix4fv(place(wall, "uView"), 1, false, view, 0)
+        glUniform3f(place(wall, "uMiddle"), s.middle.x - s.eye.x, s.middle.y - s.eye.y, s.wallHigh - s.eye.z)
+        glUniform3f(place(wall, "uPlace"), s.wallTurn, s.wallSize / 2.6f, s.wallSize)
+        glUniform3f(place(wall, "uPaint"), s.paint[0], s.paint[1], s.paint[2])
+        glUniform1f(place(wall, "uSung"), s.wallSung)
+        glUniform1f(place(wall, "uMuch"), s.wallMuch)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        glBindVertexArray(wallArray)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 34)
+    }
 
     private var beam = 0
     private var beamArray = 0
@@ -580,6 +647,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glAttachShader(id, shader(GL_FRAGMENT_SHADER, fragment))
         val names = when (vertex) {
             "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone", "aEnd")
+            "wall.vert" -> emptyList()
             "spark.vert" -> listOf("aAt", "aLight")
             "beam.vert" -> listOf("aFrom", "aTo", "aCorner", "aLight")
             "rod.vert" -> listOf("aFoot", "aHead", "aCorner", "aZone")

@@ -199,7 +199,7 @@ fun PlayerBackground(
             return@Box
         }
         if (style == PlayerStyle.Lumen) {
-            if (animated) Lumen(art, seed, pulse, calm, beside && lyrics != null, playing, lyrics = lyrics, seconds = seconds, position = position)
+            if (animated) Lumen(art, seed, pulse, calm, beside = false, playing, lyrics = lyrics, seconds = seconds, position = position)
             else Image(painterResource(R.drawable.lumen_still), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             return@Box
         }

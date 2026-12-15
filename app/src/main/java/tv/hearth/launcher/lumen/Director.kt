@@ -129,7 +129,9 @@ internal class Sung(val words: List<String>, val starts: List<Long>)
  * The start of a chorus always gets one of the big ones. It knows the song from its lyrics and from having heard it before; where it knows nothing it keeps
  * to the sixteen beats most music is built in.
  */
-internal class Director(val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList(), groove: Float = 0.45f) {
+internal class Director(val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList(), groove: Float = 0.45f, seed: Int = 0, mood: Mood? = null) {
+    /** What comes between the lines, in this song's own order: what suits its mood comes oftener, and the rest is dealt out by the song's number. */
+    private val order = deal(seed, mood)
     /** Beats from one thing to the next: the more there is to dance to, the more happens. */
     private val stride = if (groove > 0.6f) 8 else if (groove > 0.25f) 12 else 16
     private val gentle = groove < 0.25f
@@ -206,8 +208,8 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
         while (phase + k * stride <= beat + reach) {
             val at = phase + k * stride + 4
             val n = k.toLong()
-            val kind = when (n.mod(11L).toInt()) { 0, 6 -> Cue.Kind.Zigzag; 9 -> Cue.Kind.Weave; 2, 5, 8 -> Cue.Kind.Tiles; 10 -> Cue.Kind.Dip; 1 -> if (gentle) Cue.Kind.Weave else Cue.Kind.Loop; 3 -> Cue.Kind.Leap; 4 -> Cue.Kind.Bowl; 7 -> Cue.Kind.Spiral; else -> if (gentle) Cue.Kind.Leap else Cue.Kind.Hook }
-            val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
+            val kind = order[n.mod(order.size.toLong()).toInt()].let { if (gentle && it in ROUGH) Cue.Kind.Weave else it }
+            val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[n.mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
             val long = if (hits.isNotEmpty()) hits.last() + 3 else 7.0
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
             k++
@@ -216,6 +218,28 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
     }
 
     private companion object {
+        val ROUGH = setOf(Cue.Kind.Loop, Cue.Kind.Dip, Cue.Kind.Hook, Cue.Kind.Zigzag)
+
+        fun deal(seed: Int, mood: Mood?): List<Cue.Kind> {
+            val k = Cue.Kind.entries
+            val more = when (mood) {
+                Mood.Sassy -> listOf(Cue.Kind.Zigzag, Cue.Kind.Tiles, Cue.Kind.Weave, Cue.Kind.Zigzag, Cue.Kind.Hook)
+                Mood.Party -> listOf(Cue.Kind.Loop, Cue.Kind.Tiles, Cue.Kind.Zigzag, Cue.Kind.Leap, Cue.Kind.Loop)
+                Mood.Sunny -> listOf(Cue.Kind.Leap, Cue.Kind.Tiles, Cue.Kind.Bowl, Cue.Kind.Leap)
+                Mood.Love -> listOf(Cue.Kind.Bowl, Cue.Kind.Spiral, Cue.Kind.Weave, Cue.Kind.Tiles)
+                Mood.Dreamy -> listOf(Cue.Kind.Spiral, Cue.Kind.Bowl, Cue.Kind.Weave, Cue.Kind.Spiral)
+                Mood.Sad -> listOf(Cue.Kind.Spiral, Cue.Kind.Dip, Cue.Kind.Weave, Cue.Kind.Bowl)
+                Mood.Fierce -> listOf(Cue.Kind.Dip, Cue.Kind.Loop, Cue.Kind.Hook, Cue.Kind.Dip, Cue.Kind.Zigzag)
+                null -> listOf(Cue.Kind.Tiles, Cue.Kind.Zigzag)
+            }
+            val random = java.util.Random(seed * 31L + 7)
+            val left = (k + more + Cue.Kind.Tiles).shuffled(random).toMutableList()
+            val out = ArrayList<Cue.Kind>()
+            // Never the same twice running, where that can be helped.
+            while (left.isNotEmpty()) { val at = left.indexOfFirst { it != out.lastOrNull() }.coerceAtLeast(0); out.add(left.removeAt(at)) }
+            return out
+        }
+
         private fun all(words: String, kind: Cue.Kind) = words.split(' ').map { it to kind }
 
         /** Angled blocks are struck on the main beats, one after another. */

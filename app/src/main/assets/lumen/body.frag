@@ -13,6 +13,8 @@ in vec3 vWorld;
 in vec3 vBefore;
 in vec3 vAfter;
 in vec3 vGot;
+uniform highp vec3 uString[6];     // how far each string swings, how short its waves are, and where they are in their turn
+in highp float vAlong;             // how far along the run it is from the marble, in metres
 uniform float uPart;        // 1 for what stands beside the track
 out vec4 color;
 
@@ -23,12 +25,6 @@ const float CELL = 0.17;
 float line(float d, float w) {
     float f = fwidth(d) * 0.8 + 0.0004;
     return 1.0 - smoothstep(w - f, w + f, d);
-}
-
-float speck(highp vec2 p) {
-    highp vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
 }
 
 void main() {
@@ -65,12 +61,16 @@ void main() {
     shape *= 1.0 - 0.28 * outside * (1.0 - cell.y) * track;
     float under = length(vBall + vec3(0.0, 0.0, 0.045));
     shape *= 1.0 - 0.60 * smoothstep(0.075, 0.015, under) - 0.14 * smoothstep(0.20, 0.05, under);
-    // Texture: fine ribs that run with the slide, and the grain of sanded plastic; both fade where they would be finer than the picture.
-    highp vec2 at = vec2(vEnd.x * 420.0, (vQ.x + vQ.y) * 42.0);
-    float fine = clamp(1.6 - 1.1 * max(fwidth(at.x), fwidth(at.y)), 0.0, 1.0) * track;
-    float rib = sin(vQ.x * 52.0);
-    float ribs = bed * clamp(1.4 - fwidth(vQ.x) * 40.0, 0.0, 1.0);
-    float rough = 1.0 + 0.10 * (speck(floor(at)) - 0.5) * fine + 0.075 * rib * ribs;
+    // The bed is strung like a guitar, E A D G B E from the left. A note sets the string it is played on swinging: a wave that runs out along it from
+    // where the marble is, shorter the higher the note, and dies away.
+    float lane = clamp(floor((0.60 - vQ.x) * 5.0), 0.0, 5.0);
+    int which = int(lane);
+    float swing = uString[which].x * exp(-2.2 * abs(vAlong)) * sin(vAlong * uString[which].y - uString[which].z);
+    float wire = abs(vQ.x - (0.50 - lane * 0.20) - swing * 0.085);
+    float thick = 0.017 - lane * 0.0018;
+    float fine = fwidth(vQ.x) * 0.8 + 0.002;
+    float string = bed * (1.0 - smoothstep(thick - fine, thick + fine, wire)) * clamp(1.5 - fine * 18.0, 0.0, 1.0);
+    const float rough = 1.0;
 
     float fill = (0.52 + 0.42 * lamp * outside + 0.12 * cell.y) * shape * rough;
     float full = max(vOwn.r, max(vOwn.g, vOwn.b));
@@ -79,8 +79,8 @@ void main() {
     // A lit neighbour shines in through the end they share, and along the plastic, dying away.
     vec3 spill = vEnd.x < 5.0 ? vBefore * (0.50 * exp(-vEnd.x * 13.0) + 0.10 * exp(-vEnd.x * 4.0)) + vAfter * (0.50 * exp(-vEnd.y * 13.0) + 0.10 * exp(-vEnd.y * 4.0)) : vec3(0.0);
     plastic += spill * shape * rough * (1.0 - 0.8 * vOwn.a);
-    // The polish: a soft window of light from high up, broken by the ribs, and the room at a glancing angle.
-    vec3 m = reflect(d, normalize(n + vec3(0.0, 0.10 * rib * ribs, 0.0)));
+    // The polish: a soft window of light from high up, and the room at a glancing angle.
+    vec3 m = reflect(d, n);
     float gloss = smoothstep(0.80, 0.98, m.z * 0.92 + m.y * 0.36) * (0.5 + 0.5 * vWorld.z);
     plastic += (vec3(0.055) + 0.10 * vOwn.rgb) * gloss * (1.0 - step(2.0, q.x)) + f * (0.03 + 0.10 * vOwn.rgb);
     // A bright bevel just inside the trim, and the trim itself, which is black and shows only what shines on it.
@@ -89,6 +89,9 @@ void main() {
     // The tops of the rails are the line of the song itself, drawn in light.
     float tune = track * step(0.45, vQ.y) * line(edge, 0.0055);
     black = mix(black, vOwn.rgb * 1.5 + full * 0.5 * vOwn.a + spill * 0.4, tune);
+    // A string is dark wire at rest, and bright where it swings.
+    vec3 wired = mix(plastic * 0.42, vOwn.rgb * 1.2 + vec3(0.55) * max(vOwn.a, 0.25), min(1.0, uString[which].x * exp(-2.2 * abs(vAlong)) * 1.6));
+    plastic = mix(plastic, wired, string);
     // What stands beside the track is graphite, with its edges lit.
     vec3 dark = vec3(0.012) * (0.6 + 0.6 * n.z) + vGot * 0.07 + f * 0.05 + vec3(0.05) * gloss + vOwn.rgb * 0.20 * shape;
     plastic = mix(plastic, dark, uPart);

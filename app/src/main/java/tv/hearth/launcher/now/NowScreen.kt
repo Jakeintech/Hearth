@@ -160,7 +160,8 @@ fun NowScreen(
                 if (style == PlayerStyle.Marble || style == PlayerStyle.Lumen) {
                     MarbleInfo(now, appName, art)
                     // The words down the left, under the title: the run keeps clear of them (see MarbleWorld.beside).
-                    if (lyrics != null) Lyrics(now, lyrics, colours, lyricsLead, Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 186.dp).width(344.dp).height(244.dp), small = true)
+                    // Lumen has them on its wall.
+                    if (lyrics != null && style != PlayerStyle.Lumen) Lyrics(now, lyrics, colours, lyricsLead, Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 186.dp).width(344.dp).height(244.dp), small = true)
                 } else InfoPage(now, appName, art, seed, colours, pulse)
                 Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
