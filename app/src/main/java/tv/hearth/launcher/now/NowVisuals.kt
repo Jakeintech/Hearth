@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
@@ -86,7 +87,7 @@ internal fun rememberTicker(active: Boolean, every: Long = 40): State<Long> {
  * as high as the lyrics say the song is lively.
  */
 @Composable
-fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = Modifier, count: Int = 48, pulse: Pulse = Pulse.Drawn) {
+fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = Modifier, count: Int = 48, pulse: Pulse = Pulse.Drawn, alpha: Float = 0.92f) {
     val time = rememberTicker(playing, if (pulse.live) 33 else 50)
     Box(
         modifier.drawBehind {
@@ -110,7 +111,7 @@ fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = 
                 val h = (size.height * (0.06f + 0.94f * level)).coerceAtLeast(width)
                 drawRoundRect(
                     brush, Offset(i * gap + (gap - width) / 2, size.height - h), Size(width, h),
-                    CornerRadius(width / 2), alpha = 0.92f,
+                    CornerRadius(width / 2), alpha = alpha,
                 )
             }
         },
@@ -125,24 +126,16 @@ fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = 
  */
 internal fun Modifier.liquidGlass(corner: Dp, tint: Color, lit: Boolean = false, shade: Float = 0.16f): Modifier = drawBehind {
     val radius = CornerRadius(if (corner == Dp.Infinity) min(size.width, size.height) / 2 else corner.toPx())
-    // A dark body so colour passes through it undiluted, then the cover colour, then a faint lift at the top.
-    drawRoundRect(Color.Black.copy(alpha = shade), cornerRadius = radius)
-    drawRoundRect(tint.copy(alpha = if (lit) 0.30f else 0.14f), cornerRadius = radius)
+    // Four draws, no more: the TV is short of fill rate. A dark body with the cover colour in it, a lift from
+    // the upper left fading to a shade at the foot, and an edge lit unevenly, brightest at the upper left.
+    drawRoundRect(tint.copy(alpha = if (lit) 0.30f else 0.14f).compositeOver(Color.Black.copy(alpha = shade)), cornerRadius = radius)
     drawRoundRect(
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.16f else 0.07f), Color.Transparent)),
-        cornerRadius = radius,
-    )
-    // Inner shadow along the foot.
-    drawRoundRect(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f)), cornerRadius = radius)
-    // The light comes from the upper left: a soft bloom there, a faint one back at the foot right.
-    drawRoundRect(
-        Brush.radialGradient(
-            listOf(Color.White.copy(alpha = if (lit) 0.30f else 0.16f), Color.Transparent),
-            center = Offset(size.width * 0.12f, 0f), radius = size.width * 0.5f,
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (lit) 0.26f else 0.14f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.2f),
+            start = Offset.Zero, end = Offset(size.width * 0.35f, size.height),
         ),
         cornerRadius = radius,
     )
-    // The edge is lit unevenly, brightest at the upper left, as an edge catching a light does.
     drawRoundRect(
         Brush.sweepGradient(
             0f to Color.White.copy(alpha = 0.11f), 0.125f to Color.White.copy(alpha = 0.06f), 0.375f to Color.White.copy(alpha = 0.18f),
@@ -185,6 +178,7 @@ fun PlayerBackground(
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0x59000000)) })
             return@Box
         }
+        HalfRes {
         Mesh(colours, animated && style != PlayerStyle.Still, pulse)
         if (style != PlayerStyle.Still) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
         when (style) {
@@ -197,6 +191,30 @@ fun PlayerBackground(
             PlayerStyle.Orbs -> Orbs(seed, colours, animated, pulse)
             else -> Unit
         }
+        }
+    }
+}
+
+/**
+ * Draws [content] at half the width and height into its own texture, then stretches it back over the
+ * screen. Soft light does not need the pixels, and the TV is short of fill rate: this is a quarter of the
+ * work for the same picture.
+ */
+@Composable
+private fun HalfRes(content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content = { Box(Modifier.fillMaxSize()) { content() } }) { measurables, constraints ->
+        val half = androidx.compose.ui.unit.Constraints.fixed((constraints.maxWidth / 2).coerceAtLeast(1), (constraints.maxHeight / 2).coerceAtLeast(1))
+        val placeables = measurables.map { it.measure(half) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeables.forEach {
+                it.placeWithLayer(0, 0) {
+                    scaleX = 2f
+                    scaleY = 2f
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                }
+            }
+        }
     }
 }
 
@@ -207,7 +225,7 @@ fun PlayerBackground(
  */
 @Composable
 private fun Mesh(colours: NowColours, animated: Boolean, pulse: Pulse) {
-    val time = rememberTicker(animated, 40)
+    val time = rememberTicker(animated, 50)
     Canvas(Modifier.fillMaxSize()) {
         val t = time.value / 1000f * (0.7f + 0.6f * pulse.energy())
         drawRect(colours.deep)
@@ -229,19 +247,17 @@ private fun Mesh(colours: NowColours, animated: Boolean, pulse: Pulse) {
 }
 
 /**
- * A few pieces of light over the mesh, from four smooth white textures made with an image model and
- * bundled as small grey pictures: a ribbon, a halo ring, an orb and a shaft. Each is tinted with a colour
+ * A few pieces of light over the mesh, from smooth white textures made with an image model and
+ * bundled as small grey pictures: two ribbons and a halo ring. Each is tinted with a colour
  * of the cover and added to what is behind it, so it is only ever light, and each is pinned to the song:
- * the ring swells on every beat, the ribbons brighten and speed up with the loudness, the orb breathes
- * with it, the shaft sweeps slowly across. Few and plain on purpose.
+ * the ring swells on every beat and the ribbons brighten and speed up with the loudness. Few and plain
+ * on purpose: the TV has little fill rate to spare.
  */
 @Composable
 private fun Light(colours: NowColours, animated: Boolean, pulse: Pulse, ring: Boolean) {
     val ribbon = ImageBitmap.imageResource(R.drawable.fx_ribbon)
     val halo = ImageBitmap.imageResource(R.drawable.fx_ring)
-    val orb = ImageBitmap.imageResource(R.drawable.fx_orb)
-    val shaft = ImageBitmap.imageResource(R.drawable.fx_shaft)
-    val time = rememberTicker(animated, 33)
+    val time = rememberTicker(animated, 40)
     // Smooth the kick so the ring swells and settles rather than flickering.
     val swell = remember { floatArrayOf(0f) }
     Canvas(Modifier.fillMaxSize()) {
@@ -270,10 +286,8 @@ private fun Light(colours: NowColours, animated: Boolean, pulse: Pulse, ring: Bo
         val c = lighten(colours.third)
         val w = size.width
         val h = size.height
-        layer(shaft, c, 0.05f + 0.10f * lively, h * 0.9f, h * 1.7f, w * (0.5f + 0.38f * sin(t * 0.06f)), h * 0.5f, 18f * sin(t * 0.05f) + 14f)
         layer(ribbon, a, 0.16f + 0.22f * lively, w * 1.3f, w * 1.3f, w * 0.5f + sin(t * 0.07f) * w * 0.05f, h * 0.5f + kotlin.math.cos(t * 0.05f) * h * 0.08f, 12f * sin(t * 0.04f))
         layer(ribbon, b, 0.11f + 0.15f * lively, w * 1.8f, w * 1.8f, w * 0.5f - sin(t * 0.05f) * w * 0.06f, h * 0.55f, 180f + 10f * sin(t * 0.03f))
-        layer(orb, b, 0.18f + 0.18f * lively + 0.1f * swell[0], h * (1.1f + 0.07f * swell[0]), h * (1.1f + 0.07f * swell[0]), w * 0.2f, h * 0.55f)
         if (ring) {
             val breathe = if (pulse.live) 0f else 0.5f + 0.5f * sin(t * 0.9f)
             val grow = 1f + 0.12f * swell[0] + 0.03f * breathe

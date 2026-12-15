@@ -33,9 +33,10 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         private set
 
     private var visualizer: Visualizer? = null
-    private var peak = 1.2f
+    private var frames = 0
+    private var peak = PEAK_FLOOR
     private var bassAverage = 0f
-    private var bassWas = 0f
+    private var lastBeat = 0L
 
     fun allowed(): Boolean = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -70,26 +71,43 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
     private fun analyse(fft: ByteArray, samplingRateMilliHz: Int) {
         val magnitudes = fftMagnitudes(fft)
         val next = bandsOf(magnitudes, samplingRateMilliHz / 1000f, bands)
-        // Scale to the loudest recently, so a quiet song still moves and a loud one does not pin.
-        val top = next.max()
-        peak = max(top, peak * 0.997f).coerceAtLeast(1.2f)
+        // Scale to the loudest recently (slowly forgotten, never below a floor), so a quiet song stays
+        // low and a loud one does not pin. Each band shows how far below that peak it sits: 40 dB of range.
+        peak = max(next.max(), peak * 0.9985f).coerceAtLeast(PEAK_FLOOR)
         var sum = 0f
         for (i in 0 until bands) {
-            val v = (next[i] / peak).coerceIn(0f, 1f)
-            // Quick to rise, slower to fall.
-            level[i] = if (v > level[i]) level[i] + (v - level[i]) * 0.75f else level[i] + (v - level[i]) * 0.28f
-            sum += level[i]
+            // Music falls off towards the treble; a tilt lifts it so the whole spectrum shows.
+            val v = ((20f * log10(next[i] / peak + 1e-6f)) + RANGE_DB + TILT_DB * i / bands) / RANGE_DB
+            val level = v.coerceIn(0f, 1f)
+            // Raw: the drawing side smooths it between captures, so it can react at once.
+            this.level[i] = level
+            sum += level
         }
         loudness = (sum / bands).coerceIn(0f, 1f)
-        val bass = (0 until max(1, bands / 8)).sumOf { next[it].toDouble() }.toFloat() / max(1, bands / 8)
-        // A kick: the bass jumps above its own recent average.
-        if (bass > bassAverage * 1.35f && bass > bassWas && bass > peak * 0.35f) beat = 1f else beat *= 0.82f
+        // A kick: the bass jumps well above its own recent average, and is a fair part of the peak.
+        val lowBands = max(1, bands / 8)
+        var bass = 0f
+        for (i in 0 until lowBands) bass += next[i]
+        bass /= lowBands
+        val now = android.os.SystemClock.uptimeMillis()
+        if (bass > bassAverage * 1.45f && bass > peak * 0.25f && now - lastBeat > 230) {
+            beat = 1f
+            lastBeat = now
+        } else {
+            beat *= 0.8f
+        }
         bassAverage = bassAverage * 0.9f + bass * 0.1f
-        bassWas = bass
+        // Developer aid: `adb shell setprop log.tag.HearthAudio DEBUG` prints what is heard, once a second.
+        if (++frames % 20 == 0 && android.util.Log.isLoggable("HearthAudio", android.util.Log.DEBUG)) {
+            android.util.Log.d("HearthAudio", "rate=${samplingRateMilliHz / 1000}Hz peak=$peak loudness=$loudness beat=$beat low=${this.level.take(6)} mid=${this.level.slice(20..25)} high=${this.level.takeLast(6)}")
+        }
     }
 
     companion object {
         const val BANDS = 48
+        private const val RANGE_DB = 40f
+        private const val TILT_DB = 14f
+        private const val PEAK_FLOOR = 12f
     }
 }
 
@@ -107,22 +125,25 @@ internal fun fftMagnitudes(fft: ByteArray): FloatArray {
 }
 
 /**
- * Folds the bins into [count] bands spaced like hearing is (low ones narrow, high ones wide), from 40 Hz
- * to 12 kHz, taking the strongest bin in each, on a log scale so a quiet band still shows.
+ * Folds the bins into [count] bands spaced like hearing is: from 40 Hz to 12 kHz on a log scale, but never
+ * narrower than one bin, so the lowest bands (where a bin is wide) take one bin each in turn instead of
+ * repeating. Each band holds its strongest bin, as a linear magnitude.
  */
 internal fun bandsOf(magnitudes: FloatArray, sampleRateHz: Float, count: Int): FloatArray {
     val binHz = sampleRateHz / 2 / magnitudes.size.coerceAtLeast(1)
     val low = 40f
     val high = minOf(12_000f, sampleRateHz / 2 - 1)
     val ratio = high / low
+    val last = magnitudes.lastIndex
+    var from = 1
     return FloatArray(count) { i ->
-        val from = low * Math.pow(ratio.toDouble(), i.toDouble() / count).toFloat()
-        val to = low * Math.pow(ratio.toDouble(), (i + 1).toDouble() / count).toFloat()
-        val a = (from / binHz).toInt().coerceIn(1, magnitudes.lastIndex)
-        val b = (to / binHz).toInt().coerceIn(a, magnitudes.lastIndex)
+        val logEnd = (low * Math.pow(ratio.toDouble(), (i + 1).toDouble() / count).toFloat() / binHz).toInt()
+        val a = from.coerceAtMost(last)
+        val b = max(a, logEnd).coerceAtMost(last)
+        from = b + 1
         var strongest = 0f
         for (k in a..b) strongest = max(strongest, magnitudes[k])
-        log10(1f + strongest * 4f)
+        strongest
     }
 }
 
@@ -150,26 +171,58 @@ object Listening {
     }
 }
 
-/** What the visuals follow: the measured music when there is permission and sound, a drawn rhythm otherwise. */
-class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float) {
+/**
+ * What the visuals follow: the measured music when there is permission and sound, a drawn rhythm otherwise.
+ * Captures arrive about twenty times a second; [advance] glides what is shown towards the latest one every
+ * time something draws (quick up, slower down), so motion is smooth and still reacts on the beat.
+ * [gain] is the viewer's intensity setting: it scales everything that moves.
+ */
+class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float, val gain: Float = 1f) {
+    private val shown = FloatArray(AudioLevels.BANDS)
+    private var shownBeat = 0f
+    private var shownLoud = 0f
+    private var at = 0L
+
     val live: Boolean get() = levels?.live == true
 
-    /** How lively it is now, 0.15 to 1: falls in quiet passages. */
-    fun energy(): Float = if (live) (levels!!.loudness * 2.4f).coerceIn(0.15f, 1f) else fallback()
+    private fun advance() {
+        val l = levels?.takeIf { it.live } ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now == at) return
+        val dt = (if (at == 0L) 33L else (now - at)).coerceIn(1L, 100L) / 1000f
+        at = now
+        val rise = 1f - kotlin.math.exp(-dt * 30f)
+        val fall = 1f - kotlin.math.exp(-dt * 7f)
+        for (i in shown.indices) shown[i] += (l.level[i] - shown[i]) * (if (l.level[i] > shown[i]) rise else fall)
+        shownLoud += (l.loudness - shownLoud) * (if (l.loudness > shownLoud) rise else fall)
+        shownBeat = max(l.beat, shownBeat * kotlin.math.exp(-dt * 6f))
+    }
+
+    /** How lively it is now: falls in quiet passages, rises with the intensity setting. */
+    fun energy(): Float {
+        if (!live) return fallback() * gain
+        advance()
+        return (shownLoud * 2.4f * gain).coerceIn(0.1f, 1.6f)
+    }
 
     /** 1 on a kick, then falling away; 0 when nothing is measured. */
-    fun beat(): Float = if (live) levels!!.beat else 0f
+    fun beat(): Float {
+        if (!live) return 0f
+        advance()
+        return shownBeat * gain
+    }
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */
     fun band(fraction: Float): Float? {
-        val l = levels?.takeIf { it.live } ?: return null
-        val x = fraction.coerceIn(0f, 1f) * (l.level.size - 1)
-        val i = x.toInt().coerceAtMost(l.level.size - 2)
+        if (!live) return null
+        advance()
+        val x = fraction.coerceIn(0f, 1f) * (shown.size - 1)
+        val i = x.toInt().coerceAtMost(shown.size - 2)
         val f = x - i
-        return l.level[i] * (1 - f) + l.level[i + 1] * f
+        return (shown[i] * (1 - f) + shown[i + 1] * f) * gain
     }
 
     companion object {
-        val Drawn = Pulse(null) { 0.8f }
+        val Drawn = Pulse(null, { 0.8f })
     }
 }

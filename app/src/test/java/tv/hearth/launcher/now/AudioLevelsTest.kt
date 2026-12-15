@@ -32,6 +32,14 @@ class AudioLevelsTest {
         assertEquals(0f, bands.take(24).max(), 0.001f)
     }
 
+    @Test fun bandsOf_lowBandsTakeOneBinEach_soTheyDoNotRepeat() {
+        // Four bass notes in four neighbouring bins must show up in four different bands.
+        val fft = ByteArray(1024)
+        for (bin in 1..4) fft[2 * bin] = (20 * bin).toByte()
+        val bands = bandsOf(fftMagnitudes(fft), 48_000f, 48)
+        assertEquals(4, bands.take(8).filter { it > 0f }.distinct().size)
+    }
+
     @Test fun bandsOf_silence_isFlat() {
         assertEquals(0f, bandsOf(fftMagnitudes(ByteArray(512)), 44_100f, 48).max(), 0.0001f)
     }

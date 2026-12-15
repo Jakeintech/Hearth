@@ -185,6 +185,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         playerStyle = style
     }
 
+    var visualIntensity by mutableIntStateOf(settings.visualIntensity)
+        private set
+
+    fun chooseIntensity(step: Int) {
+        settings.visualIntensity = step
+        visualIntensity = settings.visualIntensity
+    }
+
     var showsLyrics by mutableStateOf(settings.lyrics)
         private set
 

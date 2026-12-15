@@ -322,7 +322,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                 val queue = playing?.upNext.orEmpty()
                 when (dir) {
                     Dir.Up -> if (tab == PlayerTab.UpNext && queueIndex > 0) queueIndex-- else onTabs = true
-                    Dir.Down -> if (tab == PlayerTab.UpNext && queueIndex < queue.lastIndex) queueIndex++
+                    Dir.Down -> when {
+                        tab == PlayerTab.UpNext && queueIndex < queue.lastIndex -> queueIndex++
+                        tab == PlayerTab.Backgrounds -> model.chooseIntensity((model.visualIntensity + 1) % 5)
+                    }
                     Dir.Left -> if (tab == PlayerTab.Backgrounds) style(-1) else playing?.controls?.previous()
                     Dir.Right -> if (tab == PlayerTab.Backgrounds) style(1) else playing?.controls?.next()
                 }
@@ -474,7 +477,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                         else -> playing.controls.playPause()
                     }
                 },
-                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex,
+                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity,
             )
         }
     }

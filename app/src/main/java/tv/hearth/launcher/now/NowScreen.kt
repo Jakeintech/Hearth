@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -100,12 +101,14 @@ fun NowScreen(
     onTabs: Boolean = false,
     /** Which of [NowPlaying.upNext] is highlighted on the Up Next tab. */
     queueIndex: Int = 0,
+    /** 0 to 4: how strongly the visuals move; see [intensityGain]. */
+    intensity: Int = 2,
 ) {
     val tabs = tabsFor(lyrics != null, now.upNext.isNotEmpty())
     val context = LocalContext.current
     val art = rememberNowArt(now, 800)
     val colours = rememberColours(art)
-    val pulse = rememberPulse(now, lyrics)
+    val pulse = rememberPulse(now, lyrics, intensityGain(intensity))
     val seed = remember(now.title, now.artist) { (now.title + now.artist).hashCode().let { if (it < 0) -it else it } }
     val photo by produceState<Bitmap?>(null, seed) {
         value = withContext(Dispatchers.IO) {
@@ -128,6 +131,7 @@ fun NowScreen(
                     Rail(now, colours, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp))
                 }
                 Strip(style, art, photo, seed, now.playing, colours, Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 22.dp))
+                IntensityDots(intensity, colours, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 128.dp))
             }
             PlayerTab.Lyrics -> {
                 if (lyrics != null) LyricsPage(now, art, lyrics, colours)
@@ -146,9 +150,27 @@ fun NowScreen(
     }
 }
 
+/** How much each intensity step scales the movement. */
+fun intensityGain(step: Int): Float = floatArrayOf(0.45f, 0.75f, 1f, 1.3f, 1.7f)[step.coerceIn(0, 4)]
+
+/** Five dots for the intensity, with the one chosen lit; Down on the Backgrounds tab steps it. */
+@Composable
+private fun IntensityDots(step: Int, colours: NowColours, modifier: Modifier) {
+    Row(
+        modifier.liquidGlass(Dp.Infinity, colours.accent).padding(horizontal = 18.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(stringResource(R.string.now_intensity), Modifier.padding(end = 6.dp), style = Type.Caption.copy(color = Color.White))
+        for (i in 0..4) {
+            Box(Modifier.size((6 + i * 2).dp).clip(CircleShape).background(if (i <= step) Color.White else Color(0x40FFFFFF)))
+        }
+    }
+}
+
 /** A bento tile: a piece of liquid glass that holds one thing. */
 @Composable
 internal fun Tile(colours: NowColours, corner: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    // Its own texture: the layers of glass are painted once, then only placed over the moving picture.
     Box(modifier.liquidGlass(corner, colours.accent)) { content() }
 }
 
@@ -206,8 +228,8 @@ private fun BoxScope.InfoPage(now: NowPlaying, appName: String, art: Bitmap?, se
     // Layers, back to front: the mesh, the bars rising from the foot of the screen, the words, the glass controls.
     Bars(
         seed, now.playing, colours,
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(230.dp).padding(horizontal = 24.dp).graphicsLayer { alpha = 0.55f },
-        count = 72, pulse = pulse,
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(230.dp).padding(horizontal = 24.dp),
+        count = 56, pulse = pulse, alpha = 0.5f,
     )
     Row(
         Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 76.dp),
@@ -218,7 +240,7 @@ private fun BoxScope.InfoPage(now: NowPlaying, appName: String, art: Bitmap?, se
             Chip(appName)
             BasicText(
                 now.title, Modifier.padding(top = 12.dp),
-                style = Type.Hero.copy(fontSize = 54.sp, lineHeight = 56.sp, letterSpacing = (-0.035).em), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                style = (if (now.title.length > 28) Type.Hero.copy(fontSize = 40.sp, lineHeight = 43.sp) else Type.Hero.copy(fontSize = 54.sp, lineHeight = 56.sp)).copy(letterSpacing = (-0.035).em), maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
             BasicText(now.artist, Modifier.padding(top = 6.dp), style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             now.album?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Type.Callout.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -337,7 +359,7 @@ private fun Strip(current: PlayerStyle, art: Bitmap?, photo: Bitmap?, seed: Int,
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val shape = RoundedCornerShape(16.dp)
                 Box(
-                    Modifier.size(width = 164.dp, height = 92.dp).clip(shape).drawBehind {
+                    Modifier.size(width = 142.dp, height = 80.dp).clip(shape).drawBehind {
                         if (chosen) drawRoundRect(Color.White, cornerRadius = CornerRadius(16.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     }.padding(if (chosen) 3.dp else 0.dp).clip(shape),
                 ) {
@@ -441,7 +463,7 @@ internal fun rememberColours(art: Bitmap?): NowColours = remember(art) { art?.le
 
 /** What the visuals follow: the measured music, while it plays and Hearth may listen; else the lyrics' liveliness. */
 @Composable
-internal fun rememberPulse(now: NowPlaying, lyrics: List<Lyric>?): Pulse {
+internal fun rememberPulse(now: NowPlaying, lyrics: List<Lyric>?, gain: Float = 1f): Pulse {
     val context = androidx.compose.ui.platform.LocalContext.current
     val drawn = rememberEnergy(now, lyrics)
     val levels = remember { Listening.levels(context) }
@@ -449,7 +471,7 @@ internal fun rememberPulse(now: NowPlaying, lyrics: List<Lyric>?): Pulse {
         if (now.playing) Listening.acquire(context)
         onDispose { if (now.playing) Listening.release() }
     }
-    return remember(levels) { Pulse(levels, drawn) }
+    return remember(levels, gain) { Pulse(levels, drawn, gain) }
 }
 
 /** How lively the song is, smoothed; read it where it is drawn. From the lyrics where there are any. */

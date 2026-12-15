@@ -16,6 +16,11 @@ class HearthSettings(private val context: Context) {
         get() = prefs.getString("player_style", null) ?: "colours"
         set(value) = prefs.edit().putString("player_style", value).apply()
 
+    /** How strongly the player's visuals move, 0 (calm) to 4 (intense). */
+    var visualIntensity: Int
+        get() = prefs.getInt("visual_intensity", 2).coerceIn(0, 4)
+        set(value) = prefs.edit().putInt("visual_intensity", value.coerceIn(0, 4)).apply()
+
     /** Whether the song's artist and title may be sent to LRCLIB to fetch its lyrics. Off until chosen. */
     var lyrics: Boolean
         get() = prefs.getBoolean("lyrics", false)
