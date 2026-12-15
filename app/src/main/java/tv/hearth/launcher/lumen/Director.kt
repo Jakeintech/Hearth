@@ -8,6 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import tv.hearth.launcher.now.Lyric
+import tv.hearth.launcher.now.wordStarts
 
 /** A moment in the song worth staging, in milliseconds: the start of a chorus, or the music coming back after a break. */
 internal class Moment(val at: Long, val strength: Float)
@@ -119,36 +120,78 @@ internal class Score(seconds: Int) {
     }
 }
 
+/** A line of the lyrics that the marble plays on tiles: when each word is sung, in milliseconds. The first is as timed; the rest are spread by length. */
+internal class Sung(val words: List<String>, val starts: List<Long>)
+
 /**
- * Decides what the run does for the song, and when: a leap that comes down on the start of a chorus, a steep fall into the next, a row
- * of tiles in between for the marble to play. It knows the song from its lyrics and from having heard it before; where it knows
- * nothing it keeps to the sixteen beats most music is built in.
+ * Decides what the run does for the song, and when. Where there is singing, every other line or so is laid out in the marble's way, word by word, to be
+ * struck as it is sung. Between the lines the beat has the run: hills, and now and then a leap, a great fall with a loop, or a row of tiles in the rhythm.
+ * The start of a chorus always gets one of the big ones. It knows the song from its lyrics and from having heard it before; where it knows nothing it keeps
+ * to the sixteen beats most music is built in.
  */
-internal class Director(private val moments: List<Moment>, private val score: Score?) {
+internal class Director(private val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList()) {
+    private val sung: List<Sung>
+
+    init {
+        val out = ArrayList<Sung>()
+        var free = Long.MIN_VALUE
+        for ((i, l) in lines.withIndex()) {
+            val words = l.text.split(' ').map { w -> w.filter { it.isLetterOrDigit() || it == '\'' } }.filter { it.isNotEmpty() }
+            if (words.size < 2) continue
+            val starts = wordStarts(words, l.atMillis, lines.getOrNull(i + 1)?.atMillis)
+            if (l.atMillis < free || moments.any { l.atMillis > it.at - 4_500 && l.atMillis < it.at + 5_500 || it.at > l.atMillis && it.at < starts.last() + 4_500 }) continue
+            out.add(Sung(words, starts))
+            free = starts.last() + 3_800
+        }
+        sung = out
+    }
+
     /**
      * The cues from a little after [beat] to [reach] beats on. [position] is where the song is at that beat, or negative if that is not
      * known, and [period] is milliseconds to a beat.
      */
-    fun cues(beat: Double, position: Long, period: Double, reach: Double = 44.0): List<Cue> {
+    fun cues(beat: Double, position: Long, period: Double, reach: Double = 40.0): List<Cue> {
         val out = ArrayList<Cue>()
-        val staged = if (position >= 0) moments else emptyList()
-        for ((i, m) in staged.withIndex()) {
-            val at = Math.rint(beat + (m.at - position) / period)
-            if (at < beat || at > beat + reach) continue
-            out.add(Cue(at, if (i % 2 == 0) Cue.Kind.Leap else Cue.Kind.Dip))
-        }
-        // Between those, something about every sixteen beats, kept to the same beats of the song however often this is asked.
-        val phase = if (position >= 0 && moments.isNotEmpty()) Math.rint(beat + (moments[0].at - position) / period) else 0.0
-        var k = Math.ceil((beat - phase) / 16)
-        while (phase + k * 16 <= beat + reach) {
-            val at = phase + k * 16 + 4
-            if (out.none { abs(it.beat - at) < 13 }) {
-                val known = staged.isNotEmpty()
-                val kind = if (known || k.toLong().mod(2L) == 0L) Cue.Kind.Tiles else if (k.toLong().mod(4L) == 1L) Cue.Kind.Leap else Cue.Kind.Dip
-                out.add(Cue(at, kind) { b -> if (position >= 0) score?.note((position + (b - beat) * period).toLong()) else null })
+        val note = { b: Double -> if (position >= 0) score?.note((position + (b - beat) * period).toLong()) else null }
+        fun on(ms: Long) = beat + (ms - position) / period
+        val taken = ArrayList<Pair<Double, Double>>()
+        fun add(c: Cue, long: Double) { out.add(c); taken.add(c.beat - 3 to c.beat + long) }
+        if (position >= 0) {
+            for ((i, m) in moments.withIndex()) {
+                val at = Math.rint(on(m.at))
+                if (at < beat - 8 || at > beat + reach) continue
+                add(Cue(at, if (i % 2 == 0) Cue.Kind.Dip else Cue.Kind.Leap, note = note), 9.0)
             }
+            for (s in sung) {
+                val first = on(s.starts[0])
+                if (first < beat - 8 || first > beat + reach) continue
+                // The words after the first are only guessed at, so they are sung on the nearest half beat.
+                val hits = s.starts.map { if (it == s.starts[0]) 0.0 else Math.rint(on(it) * 2) / 2 - first }
+                val keep = hits.indices.filter { it == 0 || hits[it] > hits[it - 1] + 0.2 && hits[it] > 0.2 }
+                add(Cue(first, Cue.Kind.Tiles, keep.map { hits[it] }, keep.map { s.words[it] }, note), hits.last() + 3)
+            }
+        }
+        // Between those, something every twelve beats or so, kept to the same beats of the song however often this is asked.
+        val phase = if (position >= 0 && moments.isNotEmpty()) Math.rint(on(moments[0].at)) else 0.0
+        var k = Math.ceil((beat - 8 - phase) / STRIDE)
+        while (phase + k * STRIDE <= beat + reach) {
+            val at = phase + k * STRIDE + 4
+            val n = k.toLong()
+            val kind = when (n.mod(4L)) { 0L, 2L -> Cue.Kind.Tiles; 1L -> Cue.Kind.Dip; else -> Cue.Kind.Leap }
+            val hits = if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
+            val long = if (kind == Cue.Kind.Dip) 7.0 else (hits.lastOrNull() ?: 0.0) + 3
+            if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
             k++
         }
         return out.sortedBy { it.beat }
+    }
+
+    private companion object {
+        const val STRIDE = 12
+
+        /** When the tiles of a row are struck, in beats from the first. */
+        val RHYTHMS = listOf(
+            listOf(0.0, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0), listOf(0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0),
+        )
     }
 }

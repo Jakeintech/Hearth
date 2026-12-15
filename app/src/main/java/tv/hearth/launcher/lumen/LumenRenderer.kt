@@ -29,12 +29,19 @@ internal class Scene {
     val zones = FloatArray(RING * 4)
     var dim = 0f
 
-    companion object { const val RING = 512 }
+    /** The strongest lit blocks: where they are in the world, and their linear light. */
+    val lamps = FloatArray(LAMPS * 3)
+    val glows = FloatArray(LAMPS * 3)
+
+    /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
+    var middle = V(0f, 0f, 0f)
+
+    companion object { const val RING = 512; const val LAMPS = 12 }
 }
 
 /**
- * Draws the run with OpenGL ES 3, in passes sized for a television's chip: the run mirrored in the floor, small; the run itself,
- * small, for the glare round its lights; then the picture, full size and smoothed by the hardware.
+ * Draws the run with OpenGL ES 3, in passes sized for a television's chip: the room in the light of the lit blocks, small; those blocks,
+ * small, for the glow round them; then the picture, full size and smoothed by the hardware.
  */
 internal class LumenRenderer(private val assets: AssetManager, private val update: (Scene, Float) -> Unit) : GLSurfaceView.Renderer {
     private class Mesh(val array: Int, val count: Int, val buffers: IntArray)
@@ -44,7 +51,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private val meshes = HashMap<Piece, Mesh>()
     private var body = 0
     private var ball = 0
-    private var floor = 0
+    private var room = 0
+    private var copy = 0
     private var blur = 0
     private var bloom = 0
     private var rod = 0
@@ -52,11 +60,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var rods = 0
     private var rodBuffer = 0
     private var zoneTexture = 0
-    private lateinit var mirror: Target
+    private lateinit var behind: Target
     private lateinit var glareA: Target
     private lateinit var glareB: Target
-    private lateinit var mistA: Target
-    private lateinit var mistB: Target
     private var w = 1
     private var h = 1
     private var last = 0L
@@ -71,7 +77,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         places.clear()
         body = program("body.vert", "body.frag")
         ball = program("marble.vert", "marble.frag")
-        floor = program("screen.vert", "floor.frag")
+        room = program("screen.vert", "room.frag")
+        copy = program("screen.vert", "copy.frag")
         blur = program("screen.vert", "blur.frag")
         bloom = program("screen.vert", "bloom.frag")
         rod = program("rod.vert", "rod.frag")
@@ -110,9 +117,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         w = width
         h = height
-        mirror = target(width / 4, height / 4, mips = true)
-        mistA = target(width / 16, height / 16)
-        mistB = target(width / 16, height / 16)
+        behind = target(width / 3, height / 3)
         glareA = target(width / 5, height / 5)
         glareB = target(width / 5, height / 5)
     }
@@ -139,98 +144,76 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         val across = up * w / h
         Matrix.frustumM(see, 0, -across * (1 + s.shift), across * (1 - s.shift), -up, up, near, 40f)
         Matrix.multiplyMM(all, 0, see, 0, view, 0)
-        // The floor as a mirror: the same view of a run turned upside down about it.
-        val down = s.floor - s.eye.z
-        val over = FloatArray(16)
-        Matrix.setIdentityM(over, 0)
-        over[10] = -1f
-        over[14] = 2 * down
-        val below = FloatArray(16)
-        Matrix.multiplyMM(below, 0, all, 0, over, 0)
+        val back = FloatArray(16)
+        Matrix.invertM(back, 0, all, 0)
+        for (i in 0 until Scene.LAMPS) {
+            lamps[i * 3] = s.lamps[i * 3] - s.eye.x; lamps[i * 3 + 1] = s.lamps[i * 3 + 1] - s.eye.y; lamps[i * 3 + 2] = s.lamps[i * 3 + 2] - s.eye.z
+        }
 
         glDisable(GL_SCISSOR_TEST)
-        glBindFramebuffer(GL_FRAMEBUFFER, mirror.frame)
-        glViewport(0, 0, mirror.w, mirror.h)
-        glClearColor(0f, 0f, 0f, 1f)
-        glClear(GL_COLOR_BUFFER_BIT)
         glDisable(GL_DEPTH_TEST)
-        acrylic(below, flipped = true, reach = 5.5f, EVERY)
-        glBindTexture(GL_TEXTURE_2D, mirror.texture)
-        glGenerateMipmap(GL_TEXTURE_2D)
+        glDisable(GL_BLEND)
+        glClearColor(0f, 0f, 0f, 1f)
+        glBindFramebuffer(GL_FRAMEBUFFER, behind.frame)
+        glViewport(0, 0, behind.w, behind.h)
+        glClear(GL_COLOR_BUFFER_BIT)
+        glUseProgram(room)
+        glUniformMatrix4fv(place(room, "uBack"), 1, false, back, 0)
+        val grid = 0.34f * 64
+        glUniform3f(place(room, "uFoot"), s.eye.x.mod(grid), s.eye.y.mod(grid), s.eye.z - s.floor)
+        glUniform2f(place(room, "uMiddle"), s.middle.x - s.eye.x, s.middle.y - s.eye.y)
+        light(room)
+        glBindVertexArray(corners)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         glBindFramebuffer(GL_FRAMEBUFFER, glareA.frame)
         glViewport(0, 0, glareA.w, glareA.h)
         glClear(GL_COLOR_BUFFER_BIT)
-        acrylic(all, flipped = false, reach = 5f, EVERY)
+        acrylic(all, reach = 6f, LIT_ONES)
         glDisable(GL_BLEND)
         glUseProgram(blur)
         glBindVertexArray(corners)
-        glBindFramebuffer(GL_FRAMEBUFFER, glareB.frame)
-        glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(blur, "uFrom"), 0)
-        // The mist first: the whole run, spread far and wide. Then the glare: only what is bright, kept close.
-        glUniform1f(place(blur, "uKeep"), 0f)
-        glViewport(0, 0, mistA.w, mistA.h)
-        glBindFramebuffer(GL_FRAMEBUFFER, mistA.frame)
-        glUniform2f(place(blur, "uStep"), 1.5f / mistA.w, 0f)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        for (wide in floatArrayOf(1.5f, 0.8f)) {
-            glBindFramebuffer(GL_FRAMEBUFFER, mistB.frame)
-            glBindTexture(GL_TEXTURE_2D, mistA.texture)
-            glUniform2f(place(blur, "uStep"), 0f, wide / mistA.h)
+        // Only what is bright, twice over: close round it, then wide.
+        for ((i, wide) in floatArrayOf(1.2f, 2.6f).withIndex()) {
+            glBindFramebuffer(GL_FRAMEBUFFER, glareB.frame)
+            glBindTexture(GL_TEXTURE_2D, glareA.texture)
+            glUniform1f(place(blur, "uKeep"), if (i == 0) 1f else 0f)
+            glUniform2f(place(blur, "uStep"), wide / glareA.w, 0f)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            glBindFramebuffer(GL_FRAMEBUFFER, mistA.frame)
-            glBindTexture(GL_TEXTURE_2D, mistB.texture)
-            glUniform2f(place(blur, "uStep"), wide / mistA.w, 0f)
+            glBindFramebuffer(GL_FRAMEBUFFER, glareA.frame)
+            glBindTexture(GL_TEXTURE_2D, glareB.texture)
+            glUniform1f(place(blur, "uKeep"), 0f)
+            glUniform2f(place(blur, "uStep"), 0f, wide / glareA.h)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
-        glViewport(0, 0, glareA.w, glareA.h)
-        glBindFramebuffer(GL_FRAMEBUFFER, glareB.frame)
-        glBindTexture(GL_TEXTURE_2D, glareA.texture)
-        glUniform1f(place(blur, "uKeep"), 1f)
-        glUniform2f(place(blur, "uStep"), 1.3f / glareA.w, 0f)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        glBindFramebuffer(GL_FRAMEBUFFER, glareA.frame)
-        glBindTexture(GL_TEXTURE_2D, glareB.texture)
-        glUniform1f(place(blur, "uKeep"), 0f)
-        glUniform2f(place(blur, "uStep"), 0f, 1.3f / glareA.h)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         glViewport(0, 0, w, h)
         glDepthMask(true)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
-        glUseProgram(floor)
-        glBindTexture(GL_TEXTURE_2D, mirror.texture)
-        val back = FloatArray(16)
-        Matrix.invertM(back, 0, all, 0)
-        glUniform1i(place(floor, "uMirror"), 0)
-        glUniformMatrix4fv(place(floor, "uBack"), 1, false, back, 0)
-        glUniform1f(place(floor, "uDown"), -down)
-        glBindVertexArray(corners)
+        glUseProgram(copy)
+        glBindTexture(GL_TEXTURE_2D, behind.texture)
+        glUniform1i(place(copy, "uFrom"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         glEnable(GL_DEPTH_TEST)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         // Blocks away from the marble are drawn solid, nearest first, so that nothing hidden is worked out; those it runs in let it
         // show through their walls.
-        acrylic(all, flipped = false, reach = 9f, SOLID)
+        acrylic(all, reach = 9f, SOLID)
         marble(all)
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         rods(all)
-        acrylic(all, flipped = false, reach = 9f, GLASSY)
+        acrylic(all, reach = 9f, GLASSY)
 
         glDisable(GL_DEPTH_TEST)
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
-        glUniform1i(place(bloom, "uMist"), 1)
-        glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, mistA.texture)
-        glActiveTexture(GL_TEXTURE0)
-        glUniform1f(place(bloom, "uMuch"), 0.42f * (1 - s.dim))
+        glUniform1f(place(bloom, "uMuch"), 0.75f * (1 - s.dim))
         glUniform1f(place(bloom, "uDim"), s.dim)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -252,15 +235,21 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         for (p in gone) meshes.remove(p)?.let { glDeleteVertexArrays(1, intArrayOf(it.array), 0); glDeleteBuffers(2, it.buffers, 0) }
     }
 
-    private fun acrylic(view: FloatArray, flipped: Boolean, reach: Float, which: Int) {
+    private val lamps = FloatArray(Scene.LAMPS * 3)
+
+    private fun light(program: Int) {
+        glUniform3fv(place(program, "uLamp"), Scene.LAMPS, lamps, 0)
+        glUniform3fv(place(program, "uGlow"), Scene.LAMPS, scene.glows, 0)
+    }
+
+    private fun acrylic(view: FloatArray, reach: Float, which: Int) {
         glUseProgram(body)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         glUniform1i(place(body, "uZones"), 0)
         glUniformMatrix4fv(place(body, "uView"), 1, false, view, 0)
-        // Seen in the floor, the eye is as far under it as it is above.
-        glUniform3f(place(body, "uEye"), 0f, 0f, if (flipped) 2 * (scene.floor - scene.eye.z) else 0f)
+        glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
+        light(body)
         glEnable(GL_CULL_FACE)
-        glFrontFace(if (flipped) GL_CW else GL_CCW)
         if (which == SOLID) glDisable(GL_BLEND) else { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) }
         glUniform1f(place(body, "uSolid"), if (which == GLASSY) 0.46f else 1f)
         val eye = scene.eye
@@ -268,7 +257,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
             if (p.second > reach) continue
             val q = p.first
             val by = scene.ballZone > q.zone - 0.8f && scene.ballZone < q.zone + q.piece.zones + 0.8f
-            if (which == SOLID && by || which == GLASSY && !by) continue
+            if (which == SOLID && by || which == GLASSY && !by || which == LIT_ONES && (q.zone > scene.ballZone + 1 || q.zone + q.piece.zones < scene.ballZone - 60)) continue
             val m = meshes[q.piece] ?: if (made < 2) { made++; mesh(q.piece) } else continue
             val o = q.at - eye
             val c = kotlin.math.cos(q.heading)
@@ -282,7 +271,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
             glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
         }
         glDisable(GL_CULL_FACE)
-        glFrontFace(GL_CCW)
     }
 
     /** The pieces, furthest first, with how far each is. */
@@ -363,13 +351,13 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         Mesh(array, b.faces.size, ids)
     }
 
-    private fun target(w: Int, h: Int, mips: Boolean = false): Target {
+    private fun target(w: Int, h: Int): Target {
         val id = IntArray(1)
         glGenTextures(1, id, 0)
         val texture = id[0]
         glBindTexture(GL_TEXTURE_2D, texture)
-        glTexStorage2D(GL_TEXTURE_2D, if (mips) 5 else 1, GL_RGBA8, w, h)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (mips) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
@@ -387,7 +375,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         fun shader(kind: Int, name: String): Int {
             val head = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n"
             val id = glCreateShader(kind)
-            glShaderSource(id, head + (if (kind == GL_FRAGMENT_SHADER && name in LIT) text("light.glsl") else "") + text(name))
+            glShaderSource(id, head + (if (kind == GL_FRAGMENT_SHADER && name in LIT) text("light.glsl") else "") + (if (name == "body.vert" || name == "room.frag") text("lamps.glsl") else "") + text(name))
             glCompileShader(id)
             val ok = IntArray(1)
             glGetShaderiv(id, GL_COMPILE_STATUS, ok, 0)
@@ -411,10 +399,11 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     }
 
     private companion object {
-        const val EVERY = 0
+        /** The ones that shine, for the glow. */
+        const val LIT_ONES = 0
         const val SOLID = 1
         const val GLASSY = 2
-        val LIT = setOf("body.frag", "marble.frag", "rod.frag")
+        val LIT = setOf("body.frag", "marble.frag", "rod.frag", "room.frag")
         val ROD = arrayOf(floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(-1f, 1f), floatArrayOf(1f, 0f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }
 }

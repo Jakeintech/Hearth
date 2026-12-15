@@ -1,0 +1,66 @@
+// The room the run stands in, drawn small since it is all soft light: a floor of matte blocks of different heights and a plain wall all round.
+// They have no light of their own. What shows of them is what the lit blocks of the run throw on them.
+in vec2 vUv;
+uniform mat4 uBack;         // from the screen to a direction in the world
+uniform vec3 uFoot;         // the eye over the grid of the floor: where in it, and how high
+uniform vec2 uMiddle;       // the middle of the room, from the eye
+out vec4 color;
+
+const float CELL = 0.34, HIGH = 0.12, WALL = 2.7;
+
+float height(vec2 c) {
+    vec3 p = fract(vec3(mod(c, 64.0).xyx) * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    float r = fract((p.x + p.y) * p.z);
+    return HIGH * r * r;
+}
+
+void main() {
+    vec4 far = uBack * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 d = normalize(far.xyz / far.w);
+    // How far to the wall.
+    float a = dot(d.xy, d.xy) + 1e-5;
+    float b = dot(d.xy, uMiddle);
+    float wall = (b + sqrt(max(b * b - a * (dot(uMiddle, uMiddle) - WALL * WALL), 0.0))) / a;
+    vec3 n = normalize(vec3(uMiddle - d.xy * wall, 0.0));
+    float t = wall;
+    float gloss = 0.05;
+    if (d.z < -1e-3) {
+        float s = max((HIGH - uFoot.z) / d.z, 0.0);
+        float end = -uFoot.z / d.z;
+        if (s < wall) {
+            vec2 at = (uFoot.xy + d.xy * s) / CELL;
+            vec2 c = floor(at);
+            vec2 dir = sign(d.xy);
+            vec2 per = CELL / max(abs(d.xy), vec2(1e-4));
+            vec2 next = s + (dir * (c - at) + max(dir, 0.0)) * per;
+            vec3 face = vec3(0.0, 0.0, 1.0);
+            for (int i = 0; i < 14; i++) {
+                float h = height(c);
+                float z = uFoot.z + d.z * s;
+                if (z <= h && i > 0) break;                                    // into the side of a block
+                float on = min(next.x, next.y);
+                float down = (h - uFoot.z) / d.z;
+                if (down <= on) { s = max(down, s); face = vec3(0.0, 0.0, 1.0); break; }     // on top of it
+                s = on;
+                if (next.x < next.y) { c.x += dir.x; next.x += per.x; face = vec3(-dir.x, 0.0, 0.0); }
+                else { c.y += dir.y; next.y += per.y; face = vec3(0.0, -dir.y, 0.0); }
+            }
+            if (s < wall) { t = min(s, end); n = face; gloss = 0.30; }
+        }
+    }
+    vec3 p = d * t;
+    vec3 r = reflect(d, n);
+    vec3 sum = vec3(0.0045, 0.0045, 0.0055) * (0.6 + 0.6 * n.z);
+    for (int i = 0; i < LAMPS; i++) {
+        vec3 to = uLamp[i] - p;
+        float q = dot(to, to) + 0.02;
+        float lean = max(dot(n, to), 0.0) * inversesqrt(q);
+        // Matte, and over it the lamp itself seen faintly in the polish.
+        float along = max(dot(to, r), 0.0);
+        vec3 off = to - r * along;
+        sum += uGlow[i] * (0.030 * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
+    }
+    float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    color = vec4(shown(sum) + (grain - 0.5) / 160.0, 1.0);
+}

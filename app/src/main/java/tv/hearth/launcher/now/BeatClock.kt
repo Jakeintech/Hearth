@@ -260,6 +260,10 @@ internal class Ear {
     var low = 0f
         private set
 
+    /** The envelope of the upper half of the spectrum alone: claps, snares and cymbals. */
+    var high = 0f
+        private set
+
     /** The envelope for this capture; [gain] undoes the levelling Android applies to each one. */
     fun hear(wave: ByteArray, gain: Float): Float {
         for (i in 0 until SAMPLES) {
@@ -271,6 +275,7 @@ internal class Ear {
         val before = history[(heard + 1) % 4]
         var rise = 0f
         var deep = 0f
+        var sharp = 0f
         var full = 0f
         for (b in 0 until BANDS) {
             var sum = 0f
@@ -278,12 +283,14 @@ internal class Ear {
             val v = ln(1f + 20f * sum / (EDGES[b + 1] - EDGES[b]))
             rise += max(0f, v - before[b]) * (if (b < 5) 1.6f else 1f)
             if (b < 3) deep += max(0f, v - before[b]) / 3
+            if (b >= SHARP) sharp += max(0f, v - before[b]) / (BANDS - SHARP)
             full += v
             bands[b] = v
         }
         fullness = full / BANDS
         heard++
         low = if (heard < 5) 0f else deep
+        high = if (heard < 5) 0f else sharp
         return if (heard < 5) 0f else rise / (BANDS + 3f)
     }
 
@@ -293,6 +300,9 @@ internal class Ear {
         /** Bands spaced as hearing is, from the first bin (about 47 Hz) to about 16 kHz, none narrower than a bin. */
         internal val EDGES: IntArray = (0..24).map { Math.round(Math.pow(340.0, it / 24.0)).toInt() }.distinct().toIntArray()
         private val BANDS = EDGES.size - 1
+
+        /** The first band above about 1.5 kHz. */
+        private val SHARP = EDGES.indexOfFirst { it >= 32 }
     }
 }
 

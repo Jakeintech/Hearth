@@ -58,7 +58,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     /** What is written down of the song this time, and what was the last time. */
     private val score = if (seconds > 0) Score(seconds) else null
     @Volatile private var known: Score? = null
-    @Volatile private var moments: List<Moment> = emptyList()
+    @Volatile private var director = Director(emptyList(), null)
     @Volatile var lyrics: List<Lyric>? = null
         set(value) { if (field !== value) { field = value; plan() } }
 
@@ -68,7 +68,8 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private fun plan() {
         val said = lyrics?.let(Shape::of).orEmpty()
         val heard = known?.takeIf { it.known > 0.6f }?.moments().orEmpty()
-        moments = (said + heard.filter { h -> said.none { abs(it.at - h.at) < 9_000 } }).sortedBy { it.at }
+        val moments = (said + heard.filter { h -> said.none { abs(it.at - h.at) < 9_000 } }).sortedBy { it.at }
+        director = Director(moments, known, lyrics.orEmpty())
         if (Log.isLoggable("HearthSync", Log.DEBUG)) Log.d("HearthSync", "lumen plan: said ${said.map { it.at / 1000 }} heard ${heard.map { it.at / 1000 }} known ${known?.known}")
     }
     private val hand = BeatHand()
@@ -106,8 +107,19 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private val headTo = Follow(0.32f)
     private val side = Follow(0.9f)
     private val far = Follow(0.8f)
-    private val height = Follow(0.40f)
+    private val height = Follow(0.30f)
     private val aside = Follow(0.7f)
+    private val alongX = Follow(0.11f)
+    private val alongY = Follow(0.11f)
+    private val roomX = Follow(2.5f)
+    private val roomY = Follow(2.5f)
+
+    /** How far a clap has knocked the marble out of the middle of its groove, and how fast it is moving there. */
+    private var knock = 0f
+    private var knockSpeed = 0f
+    private var flash = 0f
+    private var clapped = 0.0
+    private var wall = 1f
     private val floor = Follow(2.2f)
     private val shift = Follow(0.6f)
     private var sideNow = 1f
@@ -125,7 +137,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         beat = hand.beat
         val at = position()
         val ms = hand.period * 1000
-        val cues = Director(moments, known).cues(hand.beat, at, ms)
+        val cues = director.cues(hand.beat, at, ms)
         // Close to a moment that is known to be big, the run builds for it whatever is sounding now.
         ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues, guess(hand.beat, at, ms))
         val tune = pulse.tune
@@ -154,9 +166,10 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
             }
         }
         spin(s.spin, (clock - was).toFloat())
+        val ball = knocked(s, now, dt)
         eye(scene, s, ahead, behind, pieces, feel.part, dt)
-        light(scene, s, pieces, feel.energy, feel.part)
-        scene.ball = s.at
+        light(scene, s, pieces, feel.energy, feel.part, dt)
+        scene.ball = ball
         scene.ballTangent = s.tangent
         scene.ballLeft = s.left
         scene.ballZone = s.zone
@@ -173,6 +186,29 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
             val then = at + (b - beat) * ms
             known?.note(then.toLong()) ?: score?.run { note((then - 32 * ms).toLong()) ?: note((then - 16 * ms).toLong()) }
         }
+    }
+
+    /** A clap or a snare: the wall the marble is nearer to kicks it across the groove, as a bumper does, and lights up. It swings back by itself. */
+    private fun knocked(s: Sample, now: Double, dt: Float): V {
+        val clap = pulse.clap
+        if (clap != null && clap.at > clapped && now >= clap.at) {
+            clapped = clap.at
+            if (now - clap.at < 0.2) {
+                flash = 0.5f + 0.5f * clap.strength
+                if (!s.flying) { knockSpeed += wall * (0.30f + 0.35f * clap.strength); wall = -wall }
+            }
+        }
+        flash *= exp(-dt / 0.13f)
+        val edge = GROOVE - MARBLE
+        val n = max(1, (dt / 0.004f).toInt())
+        repeat(n) {
+            val h = dt / n
+            knockSpeed += (-190f * knock - 7f * knockSpeed) * h
+            knock += knockSpeed * h
+            if (abs(knock) > edge) { knock = if (knock > 0) edge else -edge; knockSpeed *= -0.55f }
+        }
+        if (s.flying) return s.at + s.left * knock
+        return s.at + s.left * knock + s.tangent.cross(s.left) * (0.16f - MARBLE - sqrt((0.16f - MARBLE) * (0.16f - MARBLE) - knock * knock))
     }
 
     /** Turns the marble by what it rolled. */
@@ -203,27 +239,36 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val d = ahead.at - behind.at
         var a = atan2(d.y, d.x)
         if (!headed) { heading = a; headed = true }
+        val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone } ?: pieces.last()
+        val next = pieces.getOrNull(pieces.indexOf(at) + 1) ?: at
+        // Over the top of a loop the marble goes backwards; the eye does not.
+        if (at.piece.name == "loop") a = at.heading
         // Unwrapped, so that it never swings the long way round.
         while (a - heading > PI) a -= (2 * PI).toFloat()
         while (a - heading < -PI) a += (2 * PI).toFloat()
         heading = a
         val h = headTo.to(a, dt)
-        val at = pieces.firstOrNull { it.zone + it.piece.zones > s.zone } ?: pieces.last()
-        val next = pieces.getOrNull(pieces.indexOf(at) + 1) ?: at
-        val show = at.piece.name in GRAND || next.piece.name in GRAND
-        val k = far.to((if (at.piece.name == "leap" || next.piece.name == "leap") 1.8f else if (show) 1.45f else 1f) * (if (part == Part.Chorus) 1.15f else if (part == Part.Quiet) 0.94f else 1f), dt)
-        val z = height.to(s.at.z, dt)
-        val profile = aside.to(if (at.piece.name == "tiles" || next.piece.name == "tiles") 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
+        fun among(vararg names: String) = at.piece.name in names || next.piece.name in names
+        val words = at.piece.tiles.any { it.word != null } || next.piece.tiles.any { it.word != null }
+        // Back for what is tall, and back a little with speed, which then shows as the track streaming by.
+        val stand = if (among("loop")) 2.0f else if (among("leap")) 1.65f else if (at.piece.name in GRAND || next.piece.name in GRAND) 1.35f else 1f
+        val k = far.to(stand * (if (part == Part.Chorus) 1.08f else if (part == Part.Quiet) 0.94f else 1f) + 0.12f * (s.speed - 1.7f), dt)
+        val z = height.to(if (at.piece.name == "loop") (at.at.z + 0.16f) else s.at.z, dt)
+        val profile = aside.to(if (words) 1.15f else if (among("tiles", "loop")) 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
+        // The eye is a little late: the marble runs ahead of it down a hill, and it catches up on the crest.
+        val x = alongX.to(s.at.x, dt)
+        val y = alongY.to(s.at.y, dt)
         fun from(side: Float, k: Float): V {
             val c = cos(h)
             val n = sin(h)
             // Rows of tiles are seen from the side, so that every strike shows.
             val back = 0.34f * k * (1 - 0.8f * profile)
             val off = 0.70f * k * side
-            return V(s.at.x - c * back + n * off, s.at.y - n * back - c * off, z + 0.17f + 0.22f * (k - 0.9f))
+            return V(x - c * back + n * off, y - n * back - c * off, z + 0.17f + 0.22f * (k - 0.9f) * (1 - 0.5f * profile))
         }
         sideSince += dt
-        if (sideSince > 2.5f) {
+        // Words are read from the right of the track.
+        if (words) { if (sideNow < 0) { sideNow = 1f; sideSince = 0f } } else if (sideSince > 2.5f) {
             fun room(side: Float): Float {
                 val e = from(side, k)
                 var least = 1f
@@ -239,8 +284,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val c = cos(h)
         val n = sin(h)
         scene.eye = e
-        scene.look = V(s.at.x + c * 0.10f, s.at.y + n * 0.10f, z + 0.030f)
-        scene.wide = 0.315f + 0.05f * (k - 1)
+        scene.look = V(x + c * 0.17f, y + n * 0.17f, z + 0.030f)
+        scene.middle = V(roomX.to(s.at.x, dt), roomY.to(s.at.y, dt), 0f)
+        scene.wide = 0.325f + 0.05f * (k - 1)
         scene.shift = shift.to(if (beside) 0.30f else 0.08f, dt)
         var low = Float.MAX_VALUE
         for (p in pieces) low = min(low, p.low)
@@ -249,9 +295,16 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         matrix(scene.turn)
     }
 
-    /** Ahead of the marble the strips only just glow; each lights as the marble comes to it, and what has been played stays lit a while. */
-    private fun light(scene: Scene, s: Sample, pieces: List<Placed>, energy: Float, part: Part) {
-        val reached = (s.zone + 0.35f).toInt()
+    private val bright = FloatArray(256)
+    private val where = arrayOfNulls<V>(256)
+    private val which = IntArray(256)
+
+    /**
+     * The track is grey until the marble has run over it. Then each block is a lamp, in the colour of the note it was struck with, and stays lit; the
+     * strongest of them light the room.
+     */
+    private fun light(scene: Scene, s: Sample, pieces: List<Placed>, energy: Float, part: Part, dt: Float) {
+        val reached = (s.zone + 0.02f).toInt()
         if (lastZone < 0) lastZone = reached
         val tune = pulse.tune?.takeIf { it.sure > 0.25f }
         while (lastZone <= reached) {
@@ -268,45 +321,66 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         if (lights.size > 400) lights.clear()
         var inPhrase = 0
         var phrase = -1
+        var found = 0
         for (p in pieces) {
             if (p.phrase != phrase) { phrase = p.phrase; inPhrase = 0 }
             for (i in 0 until p.piece.zones) {
                 val zone = p.zone + i
-                val off = zone + 0.5f - s.zone
                 val k = zone % Scene.RING
-                val lit = zone < lastZone && litZone[k] == zone
-                // What has been played keeps the colour of its note: the deep ones in the cover's deepest shades, the high in its brightest.
-                val told = if (lit) litNote[k] else p.piece.notes.getOrNull(i)?.let { ((it - 50) / 30f).coerceIn(0f, 1f) } ?: -1f
+                if (zone >= lastZone || litZone[k] != zone) { for (j in 0..3) z[k * 4 + j] = 0f; continue }
+                // The deep notes in the cover's deepest shades, the high in its brightest.
+                val told = if (litNote[k] >= 0) litNote[k] else p.piece.notes.getOrNull(i)?.let { ((it - 50) / 30f).coerceIn(0f, 1f) } ?: -1f
                 val place = if (told >= 0) told else ((inPhrase + i.toFloat() / p.piece.zones) / 4).coerceAtMost(1f)
                 val tone = shades.tone(if (told >= 0) phrase and 1 else phrase, (place * 24).toInt() / 24f, lively)
                 val c = lights.getOrPut(tone) { lightOf(tone) }
-                val tile = p.piece.tiles.isNotEmpty() && i >= p.piece.spans[0].zones && i < p.piece.spans[0].zones + p.piece.tiles.size
-                var level = if (lit) {
-                    val age = time - litAt[k]
-                    val voice = pulse.band(((zone * 0.618f) % 1f) * 0.8f)
-                    (0.8f * exp(-age / 0.40f) + 0.75f * exp(-age / 5f) + 0.30f) * (if (voice != null) 0.65f + 0.8f * voice else 1f)
-                } else {
-                    0.15f + 0.35f * exp(-max(off, 0f) / 1.3f)
-                }
-                // A tile waits half lit, so that the eye goes on ahead to it, and rings out when it is struck, as loud as its note.
-                if (tile) level = if (lit) 0.25f + (1.3f + 1.3f * litLoud[k]) * exp(-(time - litAt[k]) / 0.55f) else 0.34f
-                level *= 1 + 0.7f * kick * exp(-abs(off) / 3.5f)
-                // In a chorus waves of light run on ahead of the marble.
-                if (part == Part.Chorus) level += 0.55f * max(0f, sin(2 * PI.toFloat() * (zone / 9f - (hand.beat / 2).toFloat() % 1f))).pow(5) * (0.4f + 0.6f * energy)
-                level *= 1.6f
-                z[k * 4] = c[0] * level
-                z[k * 4 + 1] = c[1] * level
-                z[k * 4 + 2] = c[2] * level
+                val age = time - litAt[k]
+                val off = zone + 0.5f - s.zone
+                val voice = pulse.band(((zone * 0.618f) % 1f) * 0.8f)
+                var level = (1.2f * litLoud[k] * exp(-age / 0.35f) + 0.45f * exp(-age / 3f) + 0.42f) * (if (voice != null) 0.75f + 0.6f * voice else 1f)
+                level *= 1 + 0.6f * kick * exp(-abs(off) / 3.5f)
+                // In a chorus waves of light run back through what has been played.
+                if (part == Part.Chorus) level += 0.5f * max(0f, sin(2 * PI.toFloat() * (zone / 9f + (hand.beat / 2).toFloat() % 1f))).pow(5) * (0.4f + 0.6f * energy)
+                val white = if (abs(off) < 1.2f) 1.6f * flash else 0f
+                level *= min(1f, age / 0.04f + 0.4f)
+                z[k * 4] = c[0] * level + white
+                z[k * 4 + 1] = c[1] * level + white
+                z[k * 4 + 2] = c[2] * level + white
                 z[k * 4 + 3] = 1f
+                if (found < bright.size) {
+                    val at = p.place(p.piece.centres[i])
+                    val d = at - s.at
+                    bright[found] = (level + white) / (1 + 0.7f * d.dot(d))
+                    where[found] = at
+                    which[found] = k
+                    found++
+                }
             }
             inPhrase++
+        }
+        // The strongest as lamps. Each counts by how much it is stronger than the first that is left out, so that none comes or goes with a jump.
+        val n = min(found, Scene.LAMPS + 1)
+        for (i in 0 until n) {
+            var m = i
+            for (j in i + 1 until found) if (bright[j] > bright[m]) m = j
+            val b = bright[i]; bright[i] = bright[m]; bright[m] = b
+            val w = where[i]; where[i] = where[m]; where[m] = w
+            val q = which[i]; which[i] = which[m]; which[m] = q
+        }
+        val least = if (found > Scene.LAMPS) bright[Scene.LAMPS] else 0f
+        for (i in 0 until Scene.LAMPS) {
+            val w = where[i]?.takeIf { i < n }
+            val much = if (w == null) 0f else 1 - least / bright[i].coerceAtLeast(1e-4f)
+            for (j in 0..2) {
+                scene.glows[i * 3 + j] = if (w == null) 0f else z[which[i] * 4 + j] * much
+                scene.lamps[i * 3 + j] = if (w == null) 0f else if (j == 0) w.x else if (j == 1) w.y else w.z
+            }
         }
     }
 
     private companion object {
         /** How many beats of track lie ready ahead. */
-        const val AHEAD = 18.0
-        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "ride")
+        const val AHEAD = 16.0
+        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "ride", "loop")
     }
 }
 
@@ -342,7 +416,45 @@ private class LumenSurface(context: Context) : GLSurfaceView(context) {
     }
 }
 
-/** LUMEN: a glass marble on a run of clear acrylic lit from inside, laid for the song as it plays. */
+/** Draws words for the run's letters in the app's own typeface, as outlines. */
+private fun outlines(context: Context): (String) -> List<FloatArray> {
+    val paint = android.graphics.Paint().apply {
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(context, tv.hearth.launcher.R.font.inter)
+        fontVariationSettings = "'wght' 800"
+        textSize = 100f
+        letterSpacing = 0.04f
+    }
+    val box = android.graphics.Rect().also { paint.getTextBounds("H", 0, 1, it) }
+    val tall = box.height().toFloat()
+    return { word ->
+        val path = android.graphics.Path()
+        synchronized(paint) { paint.getTextPath(word, 0, word.length, 0f, 0f, path) }
+        val measure = android.graphics.PathMeasure(path, true)
+        val out = ArrayList<FloatArray>()
+        val at = FloatArray(2)
+        do {
+            val long = measure.length
+            if (long < 1f) continue
+            // Walked in small steps, keeping only the points where the line has turned.
+            val step = 1.5f
+            val points = ArrayList<FloatArray>()
+            val n = max(8, (long / step).toInt())
+            for (i in 0 until n) { measure.getPosTan(long * i / n, at, null); points.add(floatArrayOf(at[0] / tall, -at[1] / tall)) }
+            val kept = ArrayList<FloatArray>()
+            for ((i, p) in points.withIndex()) {
+                val a = kept.lastOrNull() ?: run { kept.add(p); null } ?: continue
+                val next = points[(i + 1) % n]
+                val bend = abs((p[0] - a[0]) * (next[1] - a[1]) - (p[1] - a[1]) * (next[0] - a[0]))
+                val far = kotlin.math.hypot(next[0] - a[0], next[1] - a[1])
+                if (bend > 0.012f * far) kept.add(p)
+            }
+            if (kept.size >= 3) out.add(FloatArray(kept.size * 2) { kept[it / 2][it % 2] })
+        } while (measure.nextContour())
+        out
+    }
+}
+
+/** LUMEN: a glass marble on a run of grey acrylic that lights up under it, laid for the song as it plays. */
 @Composable
 internal fun Lumen(
     art: Bitmap?, seed: Int, pulse: Pulse, calm: Boolean, beside: Boolean, playing: Boolean, modifier: Modifier = Modifier,
@@ -352,6 +464,7 @@ internal fun Lumen(
     val context = LocalContext.current
     val show = remember(seed, pulse) { Show(seed, pulse, File(context.filesDir, "lumen/$seed.score"), seconds) }
     DisposableEffect(show) {
+        if (Letters.outline == null) Letters.outline = outlines(context.applicationContext)
         pulse.follow(true)
         pulse.hearNotes(true)
         onDispose { show.closed = true; pulse.hearNotes(false); pulse.follow(false) }
