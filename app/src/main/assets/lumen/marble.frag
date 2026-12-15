@@ -1,4 +1,4 @@
-// Clear glass over a swirl of red and ivory, lit by the strips it runs between.
+// Clear glass over the song's cover, lit by the blocks it runs on.
 in vec3 vAt;
 uniform vec3 uEye;
 uniform vec3 uBall;
@@ -10,14 +10,18 @@ uniform float uHere;       // the zone it is in
 uniform vec3 uKey;         // towards the lamp
 out vec4 color;
 
-vec3 swirl(vec3 p) {
-    float bend = 0.35 * sin(p.x * 3.1 + 1.0) * sin(p.y * 2.7) + 0.2 * sin(p.z * 5.0);
-    float wave = 0.5 + 0.5 * cos(atan(p.y, p.x) + p.z * 2.55 + bend);
-    vec3 red = mix(vec3(0.15, 0.002, 0.003), vec3(0.66, 0.013, 0.010), smoothstep(0.0, 0.5, wave));
-    red = mix(red, vec3(0.40, 0.005, 0.005), smoothstep(0.6, 0.84, wave));
-    float w = fwidth(wave) + 0.004;
-    red = mix(red, vec3(0.85, 0.50, 0.32), 0.8 * smoothstep(0.012 + w, 0.004, abs(wave - 0.57)));
-    return mix(red, vec3(0.94, 0.82, 0.66), smoothstep(0.86 - w, 0.86 + w, wave));
+uniform sampler2D uCover;
+
+// The cover goes round the marble twice, once on each half, meeting itself at the seam; each half holds all of it.
+vec3 cover(vec3 p) {
+    float h = sqrt(1.0 / (1.0 + abs(p.x)));
+    vec2 at = p.yz * h * vec2(p.x < 0.0 ? -1.0 : 1.0, -1.0);
+    // From the round face of a half to the whole square of the picture.
+    float r = length(at);
+    float m = max(abs(at.x), abs(at.y)) + 1e-4;
+    vec2 uv = 0.5 + 0.5 * at * mix(1.0, r / m, 0.8);
+    vec3 c = textureGrad(uCover, uv, dFdx(p.yz) * 0.5, dFdy(p.yz) * 0.5).rgb;
+    return c * c;
 }
 
 void main() {
@@ -35,7 +39,7 @@ void main() {
     float rh = rb * rb - 1.0 + 0.865;
     vec3 q = n + r * (-rb - sqrt(max(rh, 0.0)));
     vec3 up = cross(uTan, uLeft);
-    vec3 base = swirl(uTurn * normalize(q));
+    vec3 base = cover(uTurn * normalize(q));
     vec3 here = led(uHere);
     vec3 ahead = led(uHere + 0.8);
     vec3 nn = normalize(q);

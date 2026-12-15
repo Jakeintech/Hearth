@@ -68,6 +68,15 @@ class LyricsTest {
         assertEquals(listOf("Found it"), source.find("A", "B", null)?.map { it.text })
     }
 
+    @Test fun find_takesTheVersionNearestInLength_andNoneThatIsAnotherEdit() {
+        val source = LyricsSource { url ->
+            if ("/api/get?" in url) null
+            else """[{"duration":230,"syncedLyrics":"[00:20.00] Long intro"},{"duration":201,"syncedLyrics":"[00:02.00] This one"}]"""
+        }
+        assertEquals(listOf("This one"), source.find("A", "B", 200_000)?.map { it.text })
+        assertNull(source.find("A", "B", 260_000))
+    }
+
     @Test fun find_ignoresInstrumentals_andBlankNames() {
         val source = LyricsSource { """{"syncedLyrics":"[00:01.00] x","instrumental":true}""" }
         assertNull(source.find("A", "B", 1_000))

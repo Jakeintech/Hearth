@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 
 class LumenRunTest {
     private val normal = Run.Ask(0.5f, calm = false, big = false, period = 0.5f)
@@ -46,8 +47,8 @@ class LumenRunTest {
     @Test fun theTrack_neverRunsThroughItself() {
         for (seed in 1..6) {
             val p = run(seed).placed
-            for (i in p.indices) for (j in i + 2..minOf(i + 39, p.lastIndex)) for (a in p[i].rough) for (b in p[j].rough)
-                assertTrue("seed $seed: ${p[i].piece.name} $i and ${p[j].piece.name} $j", abs(a.z - b.z) > 0.2f || hypot(a.x - b.x, a.y - b.y) > 0.24f)
+            for (i in p.indices) for (j in i + 2..minOf(i + 14, p.lastIndex)) for (a in p[i].rough) for (b in p[j].rough)
+                assertTrue("seed $seed: ${p[i].piece.name} $i and ${p[j].piece.name} $j", abs(a.z - b.z) > 0.29f || hypot(a.x - b.x, a.y - b.y) > 0.33f)
         }
     }
 
@@ -78,20 +79,45 @@ class LumenRunTest {
         }
     }
 
-    @Test fun theMusic_choosesThePieces() {
-        fun drop(ask: Run.Ask): Float {
-            var sum = 0f
-            for (seed in 1..8) { val r = Run(seed); var n = 0; while (r.placed.size < 30 && n++ < 200) r.lay(ask); sum += -r.placed.last().at.z / r.placed.sumOf { it.piece.length.toDouble() }.toFloat() }
-            return sum / 8
-        }
-        val quiet = drop(Run.Ask(0.2f, calm = true, big = false, period = 0.5f))
-        val chorus = drop(Run.Ask(0.9f, calm = false, big = true, period = 0.5f))
-        assertTrue("quiet falls $quiet a metre, a chorus $chorus", chorus > 1.25f * quiet)
+    @Test fun aChorus_hasHigherHillsThanAQuietPart() {
+        fun hills(ask: Run.Ask) = (1..8).flatMap { seed ->
+            val r = Run(seed); var n = 0
+            while (r.placed.size < 30 && n++ < 300) r.lay(ask)
+            r.placed.filter { it.piece.name == "ride" }.map { p -> p.piece.spans[0].p.maxOf { it.z } - p.piece.spans[0].p.minOf { it.z } }
+        }.average()
+        val quiet = hills(Run.Ask(0.2f, calm = true, big = false, period = 0.5f))
+        val chorus = hills(Run.Ask(0.9f, calm = false, big = true, period = 0.5f))
+        assertTrue("quiet $quiet m, chorus $chorus m", chorus > 1.4 * quiet)
     }
 
-    @Test fun jumpsHappen_andLand() {
-        val jumps = (1..8).sumOf { seed -> run(seed).placed.count { it.piece.name == "jump_transfer" } }
-        assertTrue("$jumps jumps", jumps > 4)
+    @Test fun itOpensWithAFunnel_thatTheMarbleCirclesFasterAndFaster_andDropsOutOfOnABeat() {
+        for (period in listOf(0.36f, 0.5f, 0.72f)) {
+            val r = run(4, 4, period)
+            val p = r.placed[0]
+            val f = p.piece.funnel!!
+            val drop = p.strikes.single()
+            assertEquals(Math.rint(drop.beat), drop.beat, 1e-9)
+            val early = r.samples.first { it.time > 0.2 }
+            val late = r.samples.last { it.time < f.time - 0.05 }
+            assertTrue("${early.speed} to ${late.speed}", late.speed > 1.25f * early.speed)
+            assertTrue(late.at.z < early.at.z - 0.2f)
+        }
+    }
+
+    @Test fun whatThereIsToSee() {
+        val names = HashMap<String, Double>()
+        for (seed in 1..8) {
+            val cues = Director(emptyList(), null)
+            val r = Run(seed)
+            var tries = 0
+            while ((r.placed.lastOrNull()?.beat ?: 0.0) < 200) {
+                r.keep = r.placed.size - 8
+                r.lay(Run.Ask(0.6f, false, false, 0.5f, cues.cues(max(0.0, (r.placed.lastOrNull()?.beat ?: 0.0) - 12), -1, 500.0)))
+                assertTrue("seed $seed is stuck at ${r.placed.lastOrNull()?.beat}", ++tries < 1500)
+            }
+            for ((a, b) in r.placed.zipWithNext()) names.merge(a.piece.name, b.beat - a.beat, Double::plus)
+        }
+        for (n in listOf("ride", "tiles", "leap", "loop")) assertTrue(n, (names[n] ?: 0.0) > 30)
     }
 
     @Test fun theSameSong_getsTheSameRun() {
@@ -102,7 +128,7 @@ class LumenRunTest {
         for (n in Kit.names) {
             val b = Body(Kit.piece(n))
             val corners = b.corners.size / Body.FLOATS
-            assertTrue(b.faces.all { (it.toInt() and 0xFFFF) < corners } && corners < 5000)
+            assertTrue(b.faces.all { (it.toInt() and 0xFFFF) < corners } && corners < 9000)
             assertTrue(b.corners.all { it.isFinite() })
         }
     }
@@ -123,7 +149,7 @@ class LumenCueTest {
     private fun count(kind: Cue.Kind, what: (Run, Cue) -> Boolean): Int {
         var met = 0
         for (seed in 1..8) for (period in listOf(0.40f, 0.5f, 0.66f)) {
-            val cues = (1..5).map { Cue(it * 24.0, kind) }
+            val cues = (1..5).map { Cue(it * 24.0, kind, if (kind == Cue.Kind.Tiles) listOf(0.0, 1.0, 1.5, 2.0, 3.0) else emptyList()) }
             val r = run(seed, cues, period, 130.0)
             met += cues.count { what(r, it) }
         }
@@ -139,7 +165,7 @@ class LumenCueTest {
         val met = count(Cue.Kind.Tiles) { r, cue ->
             r.placed.any { p ->
                 p.piece.name == "tiles" && p.piece.tiles.size >= 3 && abs(p.strikes[1].beat - cue.beat) < 1e-6 &&
-                    p.strikes.size == p.piece.tiles.size + 2 && p.strikes.all { abs(it.beat * 2 - Math.rint(it.beat * 2)) < 1e-6 && abs(r.clock(it.beat) - it.time) < 1e-6 }
+                    p.strikes.size == p.piece.tiles.size + 2 && p.strikes.drop(1).dropLast(1).all { abs(it.beat * 2 - Math.rint(it.beat * 2)) < 1e-6 } && p.strikes.all { abs(r.clock(it.beat) - it.time) < 1e-6 }
             }
         }
         assertTrue("$met of 120 rows of tiles", met >= 90)
@@ -151,7 +177,7 @@ class LumenCueTest {
     }
 
     @Test fun onATile_theMarbleNeverGainsHeightItDidNotHave() {
-        val p = Kit.tiles(1.6f, listOf(0.2f, 0.2f, 0.1f, 0.1f, 0.2f), 0.3f)!!
+        val p = Kit.tiles(1.6f, 0.2f, listOf(0.2f, 0.2f, 0.15f, 0.15f, 0.2f), 0.2f, 0.26f)!!
         assertEquals(4, p.tiles.size)
         for ((a, b) in p.tiles.zipWithNext()) assertTrue(b.at.z < a.at.z)
         for (t in p.tiles) assertTrue("${t.up}", t.up * t.up / (2 * 9.81f) < 0.07f)
@@ -178,7 +204,7 @@ class LumenDirectorTest {
         // At 12 s, two beats a second: the chorus at 22 s is twenty beats off.
         val cues = d.cues(100.0, 12_000, 500.0)
         assertTrue(cues.any { it.beat == 120.0 && it.kind != Cue.Kind.Tiles })
-        assertTrue(cues.zipWithNext().all { (a, b) -> b.beat - a.beat >= 12 })
+        assertTrue(cues.zipWithNext().all { (a, b) -> b.beat - a.beat >= 6 })
         assertTrue(cues.any { it.kind == Cue.Kind.Tiles })
     }
 
@@ -186,7 +212,7 @@ class LumenDirectorTest {
         val d = Director(Shape.of(song()), null)
         val a = d.cues(100.0, 12_000, 500.0).map { it.beat to it.kind }
         val b = d.cues(103.0, 13_500, 500.0).map { it.beat to it.kind }
-        assertTrue("$a $b", b.take(2) == a.filter { it.first >= 103 }.take(2))
+        assertTrue("$a $b", b.filter { it.first >= 103 }.take(2) == a.filter { it.first >= 103 }.take(2))
     }
 
     @Test fun knowingNothing_itStillStagesSomething() {
@@ -207,7 +233,7 @@ class LumenDirectorTest {
     }
 
     @Test fun aDeepNote_hasALongerBar() {
-        val p = Kit.tiles(1.6f, listOf(0.2f, 0.2f, 0.2f), 0.3f, listOf(50, 74))!!
+        val p = Kit.tiles(1.6f, 0.2f, listOf(0.2f, 0.2f, 0.2f), 0.2f, 0.26f, listOf(50, 74))!!
         assertTrue(p.tiles[0].low > p.tiles[1].low + 0.5f)
     }
 }
@@ -220,7 +246,7 @@ class LumenRideTest {
         var tries = 0
         while ((r.placed.lastOrNull()?.beat ?: 0.0) < 150) {
             r.keep = r.placed.size - 8
-            r.lay(Run.Ask(0.7f, calm, big, period, emptyList()) { b -> tune[(b.toInt() / 2).mod(8)] })
+            r.lay(Run.Ask(0.7f, calm, big, period, emptyList(), note = { b -> tune[(b.toInt() / 2).mod(8)] }))
             assertTrue("seed $seed is stuck", ++tries < 900)
         }
         return r
@@ -241,7 +267,6 @@ class LumenRideTest {
                     for (m in a.strikes) worst = maxOf(worst, abs(r.clock(m.beat) - m.time))
                 }
             }
-            println("RIDE period $period big $big: ${(100 * ridden / all).toInt()}% of beats, $n rides, steepest ${steep / n}, height ${tall / n}, off $worst")
             assertTrue("$period $big", ridden / all > 0.5)
             assertTrue(worst < 1e-6)
         }

@@ -129,7 +129,10 @@ internal class Sung(val words: List<String>, val starts: List<Long>)
  * The start of a chorus always gets one of the big ones. It knows the song from its lyrics and from having heard it before; where it knows nothing it keeps
  * to the sixteen beats most music is built in.
  */
-internal class Director(private val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList()) {
+internal class Director(private val moments: List<Moment>, private val score: Score?, lines: List<Lyric> = emptyList(), groove: Float = 0.45f) {
+    /** Beats from one thing to the next: the more there is to dance to, the more happens. */
+    private val stride = if (groove > 0.6f) 8 else if (groove > 0.25f) 12 else 16
+    private val gentle = groove < 0.25f
     private val sung: List<Sung>
 
     init {
@@ -171,13 +174,13 @@ internal class Director(private val moments: List<Moment>, private val score: Sc
                 add(Cue(first, Cue.Kind.Tiles, keep.map { hits[it] }, keep.map { s.words[it] }, note), hits.last() + 3)
             }
         }
-        // Between those, something every twelve beats or so, kept to the same beats of the song however often this is asked.
+        // Between those, something every [stride] beats or so, kept to the same beats of the song however often this is asked.
         val phase = if (position >= 0 && moments.isNotEmpty()) Math.rint(on(moments[0].at)) else 0.0
-        var k = Math.ceil((beat - 8 - phase) / STRIDE)
-        while (phase + k * STRIDE <= beat + reach) {
-            val at = phase + k * STRIDE + 4
+        var k = Math.ceil((beat - 8 - phase) / stride)
+        while (phase + k * stride <= beat + reach) {
+            val at = phase + k * stride + 4
             val n = k.toLong()
-            val kind = when (n.mod(4L)) { 0L, 2L -> Cue.Kind.Tiles; 1L -> Cue.Kind.Dip; else -> Cue.Kind.Leap }
+            val kind = when (n.mod(4L)) { 0L, 2L -> Cue.Kind.Tiles; 1L -> if (gentle) Cue.Kind.Leap else Cue.Kind.Dip; else -> Cue.Kind.Leap }
             val hits = if (kind == Cue.Kind.Tiles) RHYTHMS[(n / 2).mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
             val long = if (kind == Cue.Kind.Dip) 7.0 else (hits.lastOrNull() ?: 0.0) + 3
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
@@ -187,8 +190,6 @@ internal class Director(private val moments: List<Moment>, private val score: Sc
     }
 
     private companion object {
-        const val STRIDE = 12
-
         /** When the tiles of a row are struck, in beats from the first. */
         val RHYTHMS = listOf(
             listOf(0.0, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0), listOf(0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0), listOf(0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0),

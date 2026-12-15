@@ -88,8 +88,9 @@ internal data class Tone(val hue: Float, val saturation: Float, val lightness: F
  * The cover's colours as families of shades, strongest first. Each family is one hue the cover really has. [tone] walks
  * through a family's neighbours on the colour wheel, lighter one way and deeper the other, so that a row of lights is
  * variations on one colour; going from row to row brings in the cover's other hues, which is where the contrast comes from.
+ * [bold] shades keep each hue as it is, yellow included, and give every family its turn, for songs that want all their colours at once.
  */
-internal class Shades(private val families: List<Pair<Float, Float>>) {
+internal class Shades(private val families: List<Pair<Float, Float>>, val bold: Boolean = false) {
     /** The colour at [place] (0 to 1) along row [row]. [lively] from 0 to 1 takes it from deep to bright. */
     fun tone(row: Int, place: Float, lively: Float = 0.5f): Tone {
         val (own, saturation) = families[if (row.mod(2) == 0 || families.size == 1) 0 else 1 + (row / 2).mod(families.size - 1)]
@@ -103,7 +104,18 @@ internal class Shades(private val families: List<Pair<Float, Float>>) {
         return Tone((hue + SPREAD * along).mod(360f), saturation, (0.50f + 0.07f * bright + 0.08f * lively).coerceIn(0.4f, 0.68f))
     }
 
+    /** The colour of a note, for bold shades: [pitch] from 0 (deep) to 1 picks the family and how light it is. [shift] moves the families on by some. */
+    fun note(pitch: Float, shift: Int, lively: Float): Tone {
+        val x = pitch.coerceIn(0f, 0.999f) * families.size
+        val (hue, saturation) = families[(x.toInt() + shift).mod(families.size)]
+        val within = (x - x.toInt()) * 2 - 1
+        return Tone((hue + 7f * within).mod(360f), saturation, (0.52f + 0.05f * within + 0.06f * lively).coerceIn(0.4f, 0.66f))
+    }
+
     val hues get() = families.map { it.first }
+
+    /** The hues that have some colour to them. */
+    val vivid get() = families.filter { it.second >= GREY }.map { it.first }
 
     companion object {
         /** How far a row strays to each side of its hue, in degrees. */

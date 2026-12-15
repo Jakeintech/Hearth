@@ -29,6 +29,9 @@ internal class Scene {
     val zones = FloatArray(RING * 4)
     var dim = 0f
 
+    /** The song's cover, to go round the marble. */
+    @Volatile var cover: android.graphics.Bitmap? = null
+
     /** The strongest lit blocks: where they are in the world, and their linear light. */
     val lamps = FloatArray(LAMPS * 3)
     val glows = FloatArray(LAMPS * 3)
@@ -60,6 +63,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var rods = 0
     private var rodBuffer = 0
     private var zoneTexture = 0
+    private var coverTexture = 0
+    private var covered: android.graphics.Bitmap? = null
     private lateinit var behind: Target
     private lateinit var glareA: Target
     private lateinit var glareB: Target
@@ -109,6 +114,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glGenTextures(1, ids, 0)
+        coverTexture = ids[0]
+        covered = null
         // Made now rather than as each first comes into view, which would be a missed frame.
         for (n in Kit.names) { mesh(Kit.piece(n)); if (Kit.piece(n).bends) mesh(Kit.piece(n, true)) }
         last = 0L
@@ -291,6 +299,20 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private fun marble(view: FloatArray) {
         val s = scene
         glUseProgram(ball)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, coverTexture)
+        val art = s.cover
+        if (art != null && art !== covered && !art.isRecycled) {
+            covered = art
+            val small = android.graphics.Bitmap.createScaledBitmap(art.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 256, 256, true)
+            android.opengl.GLUtils.texImage2D(GL_TEXTURE_2D, 0, small, 0)
+            glGenerateMipmap(GL_TEXTURE_2D)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT)
+        }
+        glUniform1i(place(ball, "uCover"), 1)
+        glActiveTexture(GL_TEXTURE0)
         glUniform1i(place(ball, "uZones"), 0)
         glUniformMatrix4fv(place(ball, "uView"), 1, false, view, 0)
         glUniform3f(place(ball, "uEye"), 0f, 0f, 0f)

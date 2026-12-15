@@ -18,8 +18,8 @@ import kotlin.math.sqrt
 
 internal const val MARBLE = 0.06f
 internal const val GROOVE = 0.085f
-internal const val WALL = 0.112f
-internal const val UNDERSIDE = -0.028f
+internal const val WALL = 0.150f
+internal const val UNDERSIDE = -0.12f
 internal const val RIM = 0.085f
 internal const val FLOOR_BEND = 0.16f
 private const val CORNER = 0.030f
@@ -143,30 +143,34 @@ internal class Piece(
     borders: List<Float>? = null, stops: List<Float> = emptyList(),
     /** The note each block was made for, where that was known. */
     val notes: List<Int?> = emptyList(),
+    /** The blocks that have a roof over them: a tunnel. */
+    val roofed: Set<Int> = emptySet(),
+    /** For the opening: the funnel over it. */
+    val funnel: Funnel? = null,
 ) {
-    val spans = ways.mapIndexed { i, w -> Span(w, mirrored, borders.takeIf { i == 0 }, name == "loop") }
+    val spans = ways.mapIndexed { i, w -> Span(w, mirrored, borders.takeIf { i == 0 }, name == "loop" || name == "funnel") }
 
     /** Places along it, crests and hollows, that the marble is to come to on a beat. */
     val stops = stops.map { it * spans[0].length / (borders?.last() ?: 1f) }
 
     /** Made to measure for one moment of one song, rather than out of the kit. */
-    val custom get() = name == "leap" || name == "tiles" || name == "ride" || name == "loop"
+    val custom get() = name == "leap" || name == "tiles" || name == "ride" || name == "loop" || name == "funnel"
 
     /** Its triangles, worked out ahead by whoever lays the track, and let go once they are on the graphics chip. */
     @Volatile var body: Body? = null
     val turn = Math.toRadians((if (mirrored) -degrees else degrees).toDouble()).toFloat()
     val end: V = spans.last().p.last()
-    val zones = spans.sumOf { it.zones } + tiles.size
+    val zones = spans.sumOf { it.zones } + tiles.size + (funnel?.let { Funnel.RINGS } ?: 0)
     val length = spans.sumOf { it.length.toDouble() }.toFloat()
 
     /** The middle of each of its light zones. */
-    val centres: List<V> = spans.flatMapIndexed { i, s ->
+    val centres: List<V> = (funnel?.let { f -> (0 until Funnel.RINGS).map { f.middle(it) } } ?: emptyList()) + spans.flatMapIndexed { i, s ->
         val own = (0 until s.zones).map { z -> val a = s.borders?.let { (it[z] + it[z + 1]) / 2 } ?: (s.length * (z + 0.5f) / s.zones); val j = (a / s.step).toInt().coerceIn(0, s.p.lastIndex); s.p[j] + s.u[j] * 0.03f }
         if (i == 0) own + tiles.map { it.at } else own
     }
 
     /** Points along it about 8 cm apart, to see what it would run into. */
-    val rough: List<V> = spans.flatMap { s -> val k = max(1, (0.08f / s.step).toInt()); s.p.indices.filter { it % k == 0 || it == s.p.lastIndex }.map { s.p[it] } } + air
+    val rough: List<V> = spans.flatMap { s -> val k = max(1, (0.08f / s.step).toInt()); s.p.indices.filter { it % k == 0 || it == s.p.lastIndex }.map { s.p[it] } } + air + (funnel?.rough ?: emptyList())
     val bends get() = turn != 0f || name.startsWith("slalom") || name.startsWith("lane") || name.startsWith("down_slalom")
 }
 
@@ -253,7 +257,8 @@ internal object Kit {
             for (i in 1..40) {
                 val rise = kick * length / 2 * ((i / 40f) * (i / 40f) - ((i - 1) / 40f) * ((i - 1) / 40f))
                 val ds = sqrt(length * length / 1600 + rise * rise)
-                w -= FALL * rise + DRAG * ds
+                // Going into the bend it weighs more, and drags more.
+                w -= FALL * rise + DRAG * ds * (1 + w * kick / length / GRAVITY)
                 if (w < 0.5f) { t = 9f; break }
                 t += ds / sqrt(w)
             }
@@ -270,7 +275,7 @@ internal object Kit {
      * where it falls, which brings it out level on a beat.
      */
     fun leap(speed: Float, up: Float, air: Float, beat: Float): Piece? {
-        for (kick in floatArrayOf(0.62f, 0.45f, 0.28f, 0.1f)) {
+        for (kick in floatArrayOf(0.75f, 0.62f, 0.45f, 0.28f, 0.1f)) {
             val (length, off) = ramp(speed, up, kick) ?: continue
             val c = 1 / sqrt(1 + kick * kick)
             val vx = off * c
@@ -282,8 +287,9 @@ internal object Kit {
             if (down < 0.1f) continue
             val line = (1..6).map { val t = air * it / 7; V(x + vx * t, 0f, z + vz * t - 0.5f * GRAVITY * t * t) }
             val m = down / vx
+            if (m > 1.75f) continue
             val more = rest(sqrt(vx * vx + down * down), m, beat, beat)
-            return Piece("leap", false, listOf(kicker(length, kick), catch(x + vx * air, z + vz * air - 0.5f * GRAVITY * air * air - 0.002f, m, more)), 0f, emptyList(), line)
+            return Piece("leap", false, listOf(kicker(length, kick), catch(x + vx * air, z + vz * air - 0.5f * GRAVITY * air * air - 0.006f, m, more)), 0f, emptyList(), line)
         }
         return null
     }
@@ -308,7 +314,7 @@ internal object Kit {
             val down = GRAVITY * t - rise
             if (i == hops.lastIndex) {
                 val more = rest(sqrt(v * v + down * down), down / v, left, beat)
-                return Piece("tiles", false, listOf(straight(length, 0f), catch(x, z + MARBLE - 0.002f, down / v, more)), 0f, tiles, air)
+                return Piece("tiles", false, listOf(straight(length, 0f), catch(x, z + MARBLE - 0.006f, down / v, more)), 0f, tiles, air)
             }
             val next = hops[i + 1]
             rise = min(0.5f * GRAVITY * next - (0.022f + 0.16f * next) / next, 0.80f * down).coerceAtLeast(0.05f)
@@ -332,17 +338,31 @@ internal object Kit {
             val ds = 2 * PI.toFloat() / n / (1 + 1.2f * (1 - cos(a)) / 2)
             ux[i] = ux[i - 1] + cos(a) * ds; uz[i] = uz[i - 1] + sin(a) * ds; us[i] = us[i - 1] + ds
         }
-        val tall = uz[n / 2]
-        fun over(size: Float) = speed * speed - FALL * tall * size - DRAG * us[n / 2] * size * 2.2f
-        var size = 0.42f
-        while (size > 0.17f && over(size) * 2.2f / size < 1.35f * GRAVITY) size -= 0.005f
-        if (size <= 0.17f) return null
-        var time = 0f
-        for (i in 1..n / 2) time += (us[i] - us[i - 1]) * size / sqrt(max(0.4f, speed * speed - FALL * size * (uz[i] + uz[i - 1]) / 2 - DRAG * size * us[i] * 1.6f))
-        val beats = kotlin.math.ceil((time + 0.04f) / beat)
-        val lead = (beats * beat - time) * speed
+        // Rides it: pressed into the bend it weighs several times what it does, and drags as much more. Gives the time to the top, the time down from
+        // there and the speed at the end, or null if it would not stay on.
+        fun rides(size: Float): Triple<Float, Float, Float>? {
+            var w = speed * speed - DRAG * beat * speed
+            var up = 0f
+            var down = 0f
+            for (i in 1..n) {
+                val a = 2 * PI.toFloat() * (i - 0.5f) / n
+                val press = GRAVITY * cos(a) + w * (1 + 1.2f * (1 - cos(a)) / 2) / size
+                if (press < 0.40f * GRAVITY) return null
+                val ds = (us[i] - us[i - 1]) * size
+                w -= FALL * size * (uz[i] - uz[i - 1]) + DRAG * ds * press / GRAVITY
+                if (w < 0.7f) return null
+                if (i <= n / 2) up += ds / sqrt(w) else down += ds / sqrt(w)
+            }
+            return Triple(up, down, sqrt(w))
+        }
+        var size = 0.48f
+        while (size > 0.15f && rides(size) == null) size -= 0.005f
+        val (up, down, off) = rides(size) ?: return null
+        val lead = (kotlin.math.ceil((up + 0.04f) / beat) * beat - up) * speed
+        val out = (kotlin.math.ceil((down + 0.04f) / beat) * beat - down) * off
+        val beats = kotlin.math.ceil((up + 0.04f) / beat) + kotlin.math.ceil((down + 0.04f) / beat)
         val round = us[n] * size
-        val whole = 2 * lead + round
+        val whole = lead + round + out
         val side = 2 * WALL + 0.035f
         val way: Way = { t, o ->
             val s = t * whole
@@ -359,8 +379,8 @@ internal object Kit {
                 o[1] = side * ease((s - lead) / round)
             }
         }
-        val blocks = max(4, Math.round(2 * beats / cut))
-        return Piece("loop", false, listOf(way), 0f, borders = List(blocks + 1) { whole * it / blocks }, stops = listOf(whole / 2))
+        val blocks = max(4, Math.round(beats / cut))
+        return Piece("loop", false, listOf(way), 0f, borders = List(blocks + 1) { whole * it / blocks }, stops = listOf(lead + round / 2))
     }
 
     /** Half a hill: up or down by about [size] metres in [beats]. */
@@ -403,7 +423,7 @@ internal object Kit {
         if (abs(p.time - time) > 0.03f * time) return null
         val bend = 4.93f * abs(dz) / (short * short)
         val top = if (dz > 0) p.speed else v
-        if (PI.toFloat() / 2 * abs(dz) / short > STEEPEST || top * top * bend > 0.80f * GRAVITY || bend > 8f) return null
+        if (PI.toFloat() / 2 * abs(dz) / short > STEEPEST || top * top * bend > 0.80f * GRAVITY || bend > 6.5f) return null
         return short to p
     }
 
@@ -412,7 +432,7 @@ internal object Kit {
      * of the marble's time), as high as its note is high. It is one block to a note, [cut] beats long, and curves by [degrees] in all. The last
      * wave is as high or low as leaves the marble at [last]. Nothing but the marble's own speed takes it up. Null if it cannot be done.
      */
-    fun ride(speed: Float, beat: Float, waves: List<Wave>, degrees: Float, last: Float, cut: Float, notes: List<Int?> = emptyList()): Piece? {
+    fun ride(speed: Float, beat: Float, waves: List<Wave>, degrees: Float, last: Float, cut: Float, notes: List<Int?> = emptyList(), tunnel: Boolean = false): Piece? {
         var v = speed
         var x = 0f
         var z = 0f
@@ -452,15 +472,114 @@ internal object Kit {
             val fast = max(0.5f, speed * speed - FALL * o[2] - DRAG * d * 1.15f)
             o[3] = -0.8f * atan(fast * turn * 6 * t * (1 - t) / x / GRAVITY)
         }
-        return Piece("ride", false, listOf(way), degrees, borders = borders, stops = stops, notes = List(borders.size - 1) { notes.getOrNull(it) })
+        return Piece("ride", false, listOf(way), degrees, borders = borders, stops = stops, notes = List(borders.size - 1) { notes.getOrNull(it) }, roofed = if (tunnel) roofs(way, borders) else emptySet())
+    }
+
+    /** The blocks that can have a roof: not in a hollow, where it would fold up, and two or more together. */
+    private fun roofs(way: Way, borders: List<Float>): Set<Int> {
+        val s = Span(way, false, borders)
+        val b = s.borders!!
+        val can = (0 until s.zones).map { z -> s.p.indices.none { i -> i > 0 && i * s.step in b[z] - 0.01f..b[z + 1] + 0.01f && (s.t[i] - s.t[i - 1]).dot(s.u[i]) / s.step > 1.6f } }
+        return can.indices.filter { can[it] && (can.getOrElse(it - 1) { false } || can.getOrElse(it + 1) { false }) }.toSet()
     }
 
     private const val STEEPEST = 1.5f
 
+    /**
+     * How the run opens: the marble circles down a funnel, faster and faster, as a coin does, and drops through the hole on a beat into a chute that
+     * sends it on its way. [turns] is how many beats it circles for.
+     */
+    fun opening(beat: Float, turns: Int): Piece {
+        val f = Funnel(turns * beat)
+        // Down the chute: a quarter of a circle, and then straight for as long as brings it out on a beat.
+        val bend = 0.30f
+        var time = f.fall
+        var w = f.drop * f.drop
+        for (i in 1..40) { val a = PI.toFloat() / 2 * i / 40; val b = PI.toFloat() / 2 * (i - 1) / 40; val ds = bend * PI.toFloat() / 80; w += FALL * bend * (sin(a) - sin(b)) - DRAG * ds * 1.4f; time += ds / sqrt(w) }
+        var want = beat
+        while (want < time + 0.04f) want += beat
+        val more = (want - time) * sqrt(w)
+        val curve = bend * PI.toFloat() / 2
+        val way: Way = { t, o ->
+            val s = t * (curve + more)
+            val a = min(s / bend, PI.toFloat() / 2)
+            o[0] = bend * (1 - cos(a)) + max(0f, s - curve); o[1] = 0f; o[2] = -bend * sin(a); o[3] = 0f
+        }
+        return Piece("funnel", false, listOf(way), 0f, funnel = f)
+    }
+
+}
+
+/**
+ * A funnel such as coins are rolled down for charity: its side falls away as one over the distance to the middle. A marble that loses a little speed all
+ * the time circles lower and faster; [time] is how long this one takes from the rim to the hole. The middle of the hole stands over the start of the chute.
+ */
+internal class Funnel(val time: Float) {
+    private val a = 1 / sqrt(RIM_AT)
+    private val b = 1 / sqrt(HOLE)
+
+    /** How fast it is falling at the hole, and then at the foot of the fall, and how long the fall takes. */
+    private val sinks = STEEP / (HOLE * HOLE) * 2 * (b - a) / time * HOLE * sqrt(HOLE)
+    val drop = sqrt(sinks * sinks + 2 * GRAVITY * FALLS)
+    val fall = (drop - sinks) / GRAVITY
+    private val axis = V(MARBLE, 0f, 0f)
+
+    /** The side's height at [r] from the middle. */
+    fun side(r: Float) = FALLS - MARBLE + STEEP / HOLE - STEEP / r
+
+    private fun radius(t: Float): Float { val k = a + (b - a) * (t / time).coerceIn(0f, 1f); return 1 / (k * k) }
+
+    /** How far the middle of the marble is from the axis when it touches the side at [r]. */
+    private fun out(r: Float): Float { val lean = STEEP / (r * r); return r - MARBLE * lean / sqrt(1 + lean * lean) }
+
+    /** How far round it has gone, in 400 steps: at each distance it has the speed that keeps it circling there. */
+    private val turns = FloatArray(401).also { for (i in 1..400) { val r = radius(time * (i - 0.5f) / 400); it[i] = it[i - 1] + sqrt(GRAVITY * STEEP / out(r)) / r * time / 400 } }
+
+    private fun angle(t: Float): Float { val x = (t / time * 400).coerceIn(0f, 399.99f); val i = x.toInt(); return turns[i] + (turns[i + 1] - turns[i]) * (x - i) }
+
+    private fun circling(t: Float): V {
+        val r = radius(t)
+        val lean = STEEP / (r * r)
+        val c = 1 / sqrt(1 + lean * lean)
+        val q = out(r)
+        val w = angle(t) + PI.toFloat()
+        return V(q * cos(w), q * sin(w), side(r) + MARBLE * c) + axis
+    }
+
+    /** Where the middle of the marble is [t] seconds after it set off, until it reaches the chute. */
+    fun at(t: Float): V {
+        if (t <= time) return circling(t)
+        val s = t - time
+        val from = circling(time)
+        // In the neck of the hole it loses its way round and only falls.
+        val k = max(0f, 1 - s / (0.7f * fall)).let { it * it }
+        val w = s * 18f
+        val x = from.x - axis.x
+        val y = from.y
+        return V(axis.x + (x * cos(w) - y * sin(w)) * k, (x * sin(w) + y * cos(w)) * k, (from.z - sinks * s - GRAVITY * s * s / 2).let { z -> z + (0f - (from.z - sinks * fall - GRAVITY * fall * fall / 2)) * (s / fall) })
+    }
+
+    /** Which ring of light it is in, in fractions from the rim. */
+    fun ring(t: Float): Float = if (t >= time) RINGS - 0.02f else { val r = radius(t); (0 until RINGS).firstOrNull { r > edge(it + 1) }?.let { it + ((edge(it) - r) / (edge(it) - edge(it + 1))).coerceIn(0f, 0.98f) } ?: (RINGS - 0.02f) }
+
+    /** The outer edge of ring [i]: the rings narrow towards the hole. */
+    fun edge(i: Int): Float { val k = a * 0.93f + (b - a * 0.93f) * i / RINGS; return 1 / (k * k) }
+
+    fun middle(i: Int): V { val r = (edge(i) + edge(i + 1)) / 2; return axis + V(0f, 0f, side(r) + 0.06f) }
+
+    val rough: List<V> = floatArrayOf(0.15f, 0.35f, 0.55f).flatMap { r -> (0 until 12).map { i -> val w = 2 * PI.toFloat() * i / 12; axis + V(r * cos(w), r * sin(w), side(r)) } }
+
+    companion object {
+        const val RINGS = 12
+        const val RIM_AT = 0.50f
+        const val HOLE = 0.11f
+        const val STEEP = 0.055f
+        const val FALLS = 0.20f
+    }
 }
 
 /** Corners per ring of the drawn body. */
-internal class Outline {
+internal class Outline(under: Float = UNDERSIDE) {
     val q = ArrayList<FloatArray>()
 
     init {
@@ -472,7 +591,7 @@ internal class Outline {
         fun arc(cy: Float, cz: Float, r: Float, from: Float, to: Float, n: Int, s: Float = 1f) {
             for (i in 0 until n) { val a = from + (to - from) * i / (n - 1); q.add(floatArrayOf(cy + r * cos(a), cz + r * sin(a), s * cos(a), s * sin(a))) }
         }
-        arc(WALL - e, UNDERSIDE + e, e, -h, 0f, 3)
+        arc(WALL - e, under + e, e, -h, 0f, 3)
         arc(WALL - e, RIM - e, e, 0f, h, 3)
         arc(GROOVE + e, RIM - e, e, h, 2 * h, 3)
         arc(yc, zc, CORNER, 0f, -(h - phi), 5, -1f)
@@ -480,9 +599,9 @@ internal class Outline {
         arc(-yc, zc, CORNER, -h - phi, -2 * h, 5, -1f)
         arc(-GROOVE - e, RIM - e, e, 0f, h, 3)
         arc(-WALL + e, RIM - e, e, h, 2 * h, 3)
-        arc(-WALL + e, UNDERSIDE + e, e, 2 * h, 3 * h, 3)
+        arc(-WALL + e, under + e, e, 2 * h, 3 * h, 3)
         // The underside is wide and, in a banked turn, twisted: a few corners across keep it true.
-        for (y in floatArrayOf(-0.06f, -0.02f, 0.02f, 0.06f)) q.add(floatArrayOf(y, UNDERSIDE, 0f, -1f))
+        for (y in floatArrayOf(-0.06f, 0.06f)) q.add(floatArrayOf(y, under, 0f, -1f))
     }
 }
 
@@ -492,11 +611,14 @@ internal class Body(piece: Piece) {
     val faces: ShortArray
 
     init {
-        val ring = Outline().q
+        // A loop is a ribbon, so that it is seen to be a ring.
+        val under = if (piece.name == "loop") -0.035f else UNDERSIDE
+        val ring = Outline(under).q
         val m = ring.size
         val v = ArrayList<Float>()
         val f = ArrayList<Short>()
         var zone = 0
+        piece.funnel?.let { funnel(it, v, f); zone = Funnel.RINGS }
         for (s in piece.spans) {
             val bevel = 0.0016f
             val blocks = s.borders?.let { b -> (0 until b.size - 1).map { (b[it] + if (it > 0) GAP else 0f) to (b[it + 1] - if (it < b.size - 2) GAP else 0f) } } ?: listOf(0f to s.length)
@@ -505,27 +627,84 @@ internal class Body(piece: Piece) {
             val long = stop - begin
             val k = max(4, (long / 0.022f).toInt())
             val at = (listOf(0f, bevel) + (1 until k).map { bevel + (long - 2 * bevel) * it / k } + listOf(long - bevel, long)).map { begin + it }
-            val base = v.size / FLOATS
-            at.forEachIndexed { i, a ->
+            fun frame(a: Float): Array<V> {
                 val x = (a / s.step).coerceIn(0f, s.p.lastIndex - 1e-3f)
                 val j = x.toInt()
                 val g = x - j
-                val p = mix(s.p[j], s.p[j + 1], g)
                 val t = mix(s.t[j], s.t[j + 1], g).unit()
                 val l = mix(s.l[j], s.l[j + 1], g).let { (it - t * t.dot(it)).unit() }
-                val u = t.cross(l)
+                return arrayOf(mix(s.p[j], s.p[j + 1], g), t, l, t.cross(l))
+            }
+            fun corner(w: Array<V>, y: Float, z: Float, qy: Float, qz: Float, along: Float, ny: Float, nz: Float, light: Float) {
+                val (p, t, l, u) = w
+                val c = p + l * y + u * z
+                for (n in floatArrayOf(c.x, c.y, c.z, t.x, t.y, t.z, l.x, l.y, l.z, qy, qz, along, ny, nz, light)) v.add(n)
+            }
+            fun quad(flip: Boolean) {
+                val b = v.size / FLOATS - 4
+                for (n in if (flip) intArrayOf(0, 2, 1, 0, 3, 2) else intArrayOf(0, 1, 2, 0, 2, 3)) f.add((b + n).toShort())
+            }
+            val base = v.size / FLOATS
+            at.forEachIndexed { i, a ->
+                val w = frame(a)
                 val tilt = if (i == 0) -1f else if (i == at.lastIndex) 1f else 0f
                 for (c in ring) {
                     val y = c[0] - if (tilt != 0f) c[2] * bevel else 0f
                     val z = c[1] - if (tilt != 0f) c[3] * bevel else 0f
-                    val w = p + l * y + u * z
-                    for (n in floatArrayOf(w.x, w.y, w.z, t.x, t.y, t.z, l.x, l.y, l.z, y, z, tilt, c[2], c[3], zone + if (s.borders != null) index + 0.5f else a / s.length * s.zones)) v.add(n)
+                    corner(w, y, z, y, z, tilt, c[2], c[3], zone + if (s.borders != null) index + 0.5f else a / s.length * s.zones)
                 }
             }
             for (i in 0 until at.lastIndex) for (j in 0 until m) {
                 val a = base + i * m + j
                 val b = base + i * m + (j + 1) % m
                 for (n in intArrayOf(a, b, a + m, b, b + m, a + m)) f.add(n.toShort())
+            }
+            // The two ends of the block: its walls, and its bed up to the groove.
+            for (last in booleanArrayOf(false, true)) {
+                val w = frame(if (last) stop else begin)
+                val light = zone + if (s.borders != null) index + 0.5f else (if (last) stop else begin) / s.length * s.zones
+                val e = if (last) 1f else -1f
+                fun end(y0: Float, y1: Float, low: Float, h0: Float, h1: Float, q: Float) {
+                    corner(w, y0, low, y0, low, e, 0f, 0f, light); corner(w, y1, low, y1, low, e, 0f, 0f, light)
+                    corner(w, y1, h1, y1, min(h1, q), e, 0f, 0f, light); corner(w, y0, h0, y0, min(h0, q), e, 0f, 0f, light)
+                    quad(!last)
+                }
+                end(GROOVE, WALL, under, RIM, RIM, RIM)
+                end(-WALL, -GROOVE, under, RIM, RIM, RIM)
+                for (k in 0 until 6) { val y0 = -GROOVE + 2 * GROOVE * k / 6; val y1 = -GROOVE + 2 * GROOVE * (k + 1) / 6; end(y0, y1, under, bed(y0), bed(y1), RIM) }
+            }
+            if (index in piece.roofed) {
+                // A roof on the walls: outside up and over, inside back.
+                val round = listOf(-WALL to RIM, WALL to RIM, WALL to ROOF, -WALL to ROOF)
+                val hole = listOf(-GROOVE to RIM, GROOVE to RIM, GROOVE to ROOF - 0.045f, -GROOVE to ROOF - 0.045f)
+                fun edge(y: Float, z: Float) = min(RIM, z - (ROOF - RIM))
+                val steps = max(2, (long / 0.04f).toInt())
+                for (i in 0 until steps) {
+                    val w0 = frame(begin + long * i / steps)
+                    val w1 = frame(begin + long * (i + 1) / steps)
+                    for (inner in booleanArrayOf(false, true)) for (k in 1..3) {
+                        val (y0, z0) = (if (inner) hole else round)[k]
+                        val (y1, z1) = (if (inner) hole else round)[(k + 1) % 4]
+                        var ny = (z1 - z0); var nz = -(y1 - y0)
+                        val d = sqrt(ny * ny + nz * nz); ny /= d; nz /= d
+                        if (inner) { ny = -ny; nz = -nz }
+                        val lit = zone + index + 0.5f
+                        corner(w0, y0, z0, y0, edge(y0, z0), 0f, ny, nz, lit); corner(w0, y1, z1, y1, edge(y1, z1), 0f, ny, nz, lit)
+                        corner(w1, y1, z1, y1, edge(y1, z1), 0f, ny, nz, lit); corner(w1, y0, z0, y0, edge(y0, z0), 0f, ny, nz, lit)
+                        quad(inner)
+                    }
+                }
+                for (last in booleanArrayOf(false, true)) {
+                    val w = frame(if (last) stop else begin)
+                    val e = if (last) 1f else -1f
+                    fun end(y0: Float, y1: Float, z0: Float, z1: Float) {
+                        val lit = zone + index + 0.5f
+                        corner(w, y0, z0, y0, edge(y0, z0), e, 0f, 0f, lit); corner(w, y1, z0, y1, edge(y1, z0), e, 0f, 0f, lit)
+                        corner(w, y1, z1, y1, edge(y1, z1), e, 0f, 0f, lit); corner(w, y0, z1, y0, edge(y0, z1), e, 0f, 0f, lit)
+                        quad(!last)
+                    }
+                    end(GROOVE, WALL, RIM, ROOF); end(-WALL, -GROOVE, RIM, ROOF); end(-GROOVE, GROOVE, ROOF - 0.045f, ROOF)
+                }
             }
             }
             zone += s.zones
@@ -534,6 +713,45 @@ internal class Body(piece: Piece) {
         }
         corners = v.toFloatArray()
         faces = f.toShortArray()
+    }
+
+    /** The height of the bed of the groove at [y] across it. */
+    private fun bed(y: Float): Float {
+        val yc = GROOVE - CORNER
+        val zc = FLOOR_BEND - sqrt((FLOOR_BEND - CORNER) * (FLOOR_BEND - CORNER) - yc * yc)
+        val a = abs(y)
+        val turn = yc * FLOOR_BEND / (FLOOR_BEND - CORNER)
+        return if (a <= turn) FLOOR_BEND - sqrt(FLOOR_BEND * FLOOR_BEND - a * a) else zc - sqrt(max(0f, CORNER * CORNER - (a - yc) * (a - yc)))
+    }
+
+    /** The funnel, ring by ring, as thick as glassware, with a lip round the rim. */
+    private fun funnel(g: Funnel, v: ArrayList<Float>, f: ArrayList<Short>) {
+        val round = 56
+        for (i in 0 until Funnel.RINGS) for (under in booleanArrayOf(false, true)) {
+            val base = v.size / FLOATS
+            val steps = 3
+            for (k in 0..steps) {
+                val r = g.edge(i) + (g.edge(i + 1) - g.edge(i)) * (0.02f + 0.96f * k / steps)
+                val lean = Funnel.STEEP / (r * r)
+                val c = 1 / sqrt(1 + lean * lean)
+                for (j in 0..round) {
+                    val w = 2 * PI.toFloat() * j / round
+                    val out = V(cos(w), sin(w), 0f)
+                    val t = V(-sin(w), cos(w), 0f)
+                    val n = (V(0f, 0f, 1f) - out * lean) * c
+                    val l = n.cross(t)
+                    val p = V(MARBLE, 0f, 0f) + out * r + V(0f, 0f, g.side(r)) - n * (if (under) 0.030f else 0f)
+                    // Bright along the edges of each ring and full between.
+                    val q = if (k == 0 || k == steps) RIM - 0.004f else 0.035f
+                    for (a in floatArrayOf(p.x, p.y, p.z, t.x, t.y, t.z, l.x, l.y, l.z, WALL - 0.004f, q, 0f, 0f, if (under) -1f else 1f, i + 0.5f)) v.add(a)
+                }
+            }
+            val m = round + 1
+            for (k in 0 until steps) for (j in 0 until round) {
+                val a = base + k * m + j
+                for (n in if (under) intArrayOf(a, a + m, a + 1, a + 1, a + m, a + m + 1) else intArrayOf(a, a + 1, a + m, a + 1, a + m + 1, a + m)) f.add(n.toShort())
+            }
+        }
     }
 
     /** The word a tile is for, in letters that stand along the way, the marble coming down on their heads. False if it has no letters to show. */
@@ -553,17 +771,17 @@ internal class Body(piece: Piece) {
         for (face in type.faces) {
             // Low edge from x0 to x1, high edge from x2 to x3.
             val (x0, x1, y0, x2, x3, y1) = face
-            corner(x0, y0, -half, V(0f, -1f, 0f), 0.098f, 0.025f); corner(x1, y0, -half, V(0f, -1f, 0f), 0.098f, 0.025f)
-            corner(x3, y1, -half, V(0f, -1f, 0f), 0.098f, 0.025f); corner(x2, y1, -half, V(0f, -1f, 0f), 0.098f, 0.025f)
+            corner(x0, y0, -half, V(0f, -1f, 0f), 0.118f, 0.0f); corner(x1, y0, -half, V(0f, -1f, 0f), 0.118f, 0.0f)
+            corner(x3, y1, -half, V(0f, -1f, 0f), 0.118f, 0.0f); corner(x2, y1, -half, V(0f, -1f, 0f), 0.118f, 0.0f)
             quad(false)
-            corner(x1, y0, half, V(0f, 1f, 0f), 0.098f, 0.025f); corner(x0, y0, half, V(0f, 1f, 0f), 0.098f, 0.025f)
-            corner(x2, y1, half, V(0f, 1f, 0f), 0.098f, 0.025f); corner(x3, y1, half, V(0f, 1f, 0f), 0.098f, 0.025f)
+            corner(x1, y0, half, V(0f, 1f, 0f), 0.118f, 0.0f); corner(x0, y0, half, V(0f, 1f, 0f), 0.118f, 0.0f)
+            corner(x2, y1, half, V(0f, 1f, 0f), 0.118f, 0.0f); corner(x3, y1, half, V(0f, 1f, 0f), 0.118f, 0.0f)
             quad(false)
         }
         for (e in type.edges) {
             val n = V(e[4], 0f, e[5])
-            corner(e[0], e[1], -half, n, 0.112f, 0.078f); corner(e[2], e[3], -half, n, 0.112f, 0.078f)
-            corner(e[2], e[3], half, n, 0.112f, 0.078f); corner(e[0], e[1], half, n, 0.112f, 0.078f)
+            corner(e[0], e[1], -half, n, 0.150f, 0.080f); corner(e[2], e[3], -half, n, 0.150f, 0.080f)
+            corner(e[2], e[3], half, n, 0.150f, 0.080f); corner(e[0], e[1], half, n, 0.150f, 0.080f)
             quad(true)
         }
         return true
@@ -576,7 +794,7 @@ internal class Body(piece: Piece) {
         if (tile.word != null && word(tile, tile.word, zone, v, f)) return
         val x = 0.034f + 0.018f * tile.low
         val y = 0.075f + 0.075f * tile.low
-        val z = 0.026f
+        val z = 0.045f
         val aside = V(0f, 0.05f * (tile.low - 0.5f), 0f)
         fun face(n: V, a: V, b: V) {
             val base = v.size / FLOATS
@@ -601,5 +819,6 @@ internal class Body(piece: Piece) {
         const val FLOATS = 15
         /** Half the gap between two blocks. */
         private const val GAP = 0.0022f
+        private const val ROOF = 0.27f
     }
 }

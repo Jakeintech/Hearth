@@ -1,5 +1,6 @@
 package tv.hearth.launcher.now
 
+import kotlin.math.abs
 import android.util.LruCache
 import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
@@ -64,11 +65,13 @@ class LyricsSource(private val fetch: (String) -> String? = ::download) {
             val song = JSONObject(body)
             if (!song.optBoolean("instrumental")) timed(song)?.let { return it }
         }
-        // The exact match failed (a different length, say): the first search result that has times.
+        // The exact match failed: the version nearest in length that has times. One that is longer or shorter has another intro or another edit, and
+        // its times would run ahead of the singer or behind.
         val results = JSONArray(fetch("$BASE/search?$names") ?: return null)
-        return (0 until results.length()).firstNotNullOfOrNull { i ->
-            results.getJSONObject(i).takeIf { !it.optBoolean("instrumental") }?.let(::timed)
-        }
+        return (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { !it.optBoolean("instrumental") && (durationMillis == null || abs(it.optDouble("duration", 0.0) * 1000 - durationMillis) <= MOST_OFF) }
+            .sortedBy { if (durationMillis == null) 0.0 else abs(it.optDouble("duration", 0.0) * 1000 - durationMillis) }
+            .firstNotNullOfOrNull(::timed)
     }
 
     private fun timed(song: JSONObject): List<Lyric>? =
@@ -78,6 +81,9 @@ class LyricsSource(private val fetch: (String) -> String? = ::download) {
 
     private companion object {
         const val BASE = "https://lrclib.net/api"
+
+        /** How far off in length a version may be and still be the same recording, in milliseconds. */
+        const val MOST_OFF = 3_000.0
     }
 }
 

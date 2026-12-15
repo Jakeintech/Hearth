@@ -2,7 +2,7 @@
 // They have no light of their own. What shows of them is what the lit blocks of the run throw on them.
 in vec2 vUv;
 uniform mat4 uBack;         // from the screen to a direction in the world
-uniform vec3 uFoot;         // the eye over the grid of the floor: where in it, and how high
+uniform vec3 uFoot;         // the eye over the grid of the floor: where in it, and how high over it
 uniform vec2 uMiddle;       // the middle of the room, from the eye
 out vec4 color;
 
@@ -24,7 +24,12 @@ void main() {
     float wall = (b + sqrt(max(b * b - a * (dot(uMiddle, uMiddle) - WALL * WALL), 0.0))) / a;
     vec3 n = normalize(vec3(uMiddle - d.xy * wall, 0.0));
     float t = wall;
-    float gloss = 0.05;
+    float gloss = 0.0;
+    // The wall is laid in broad courses, each standing out a little from the next, so that light from above and below finds edges on it.
+    float course = (d.z * wall + uFoot.z) / 0.42;
+    float edge = fract(course);
+    n = normalize(n + vec3(0.0, 0.0, 1.1 * smoothstep(0.90, 0.97, edge) - 1.1 * smoothstep(0.10, 0.03, edge)));
+    float seam = 1.0 - 0.75 * smoothstep(0.018, 0.0, min(edge, 1.0 - edge));
     if (d.z < -1e-3) {
         float s = max((HIGH - uFoot.z) / d.z, 0.0);
         float end = -uFoot.z / d.z;
@@ -46,7 +51,7 @@ void main() {
                 if (next.x < next.y) { c.x += dir.x; next.x += per.x; face = vec3(-dir.x, 0.0, 0.0); }
                 else { c.y += dir.y; next.y += per.y; face = vec3(0.0, -dir.y, 0.0); }
             }
-            if (s < wall) { t = min(s, end); n = face; gloss = 0.30; }
+            if (s < wall) { t = min(s, end); n = face; gloss = 0.30; seam = 1.6; }
         }
     }
     vec3 p = d * t;
@@ -59,7 +64,7 @@ void main() {
         // Matte, and over it the lamp itself seen faintly in the polish.
         float along = max(dot(to, r), 0.0);
         vec3 off = to - r * along;
-        sum += uGlow[i] * (0.030 * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
+        sum += uGlow[i] * (0.021 * seam * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
     }
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     color = vec4(shown(sum) + (grain - 0.5) / 160.0, 1.0);

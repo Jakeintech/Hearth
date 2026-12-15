@@ -1,6 +1,6 @@
 // What every shader of the run knows about the light: two strips run inside the walls, at (+-STRIP.x, STRIP.y) of the
 // cross-section, and each zone of them has its own colour. uZones is a ring of them, linear light.
-const vec2 STRIP = vec2(0.098, 0.025);
+const vec2 STRIP = vec2(0.118, 0.0);
 const float PER_ZONE = 5.6;     // zones to a metre
 const float RING = 512.0;
 uniform highp sampler2D uZones;

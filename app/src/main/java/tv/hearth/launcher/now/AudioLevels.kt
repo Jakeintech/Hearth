@@ -104,6 +104,7 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
             val claps = ClapFinder()
             val wave = ByteArray(Ear.SAMPLES)
             val loud = Visualizer.MeasurementPeakRms()
+            var wasSilent = false
             var last = 0f
             var lastLow = 0f
             var lastAt = 0.0
@@ -114,6 +115,12 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
                 // Paused, there is no listener, and it may be closed under us at any moment: wait for the next one.
                 val read = v != null && runCatching { v.getWaveForm(wave) == Visualizer.SUCCESS && v.getMeasurementPeakRms(loud) == Visualizer.SUCCESS }.getOrDefault(false)
                 if (!read) { Thread.sleep(50); continue }
+                // Developer aid: where the sound stops and starts again, to line up against what the player says.
+                val silent = loud.mPeak < -7000
+                if (silent != wasSilent) {
+                    wasSilent = silent
+                    if (android.util.Log.isLoggable("HearthSync", android.util.Log.DEBUG)) android.util.Log.d("HearthSync", "${if (silent) "silent" else "sound"} up=${(at * 1000).toLong()} peak=${loud.mPeak}")
+                }
                 val envelope = ear.hear(wave, Math.pow(10.0, loud.mPeak.coerceIn(-9600, 0) / 2000.0).toFloat())
                 if (lastAt == 0.0 || at - lastAt > 0.5) due = at else {
                     parts.push(ear.fullness, (at - lastAt).toFloat())
