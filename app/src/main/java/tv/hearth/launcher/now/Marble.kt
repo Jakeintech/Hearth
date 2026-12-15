@@ -87,7 +87,7 @@ internal class MarbleWorld(private val seed: Int) {
         if (hop < 1f) from = to
         to = from + 1
         hop = 0f
-        hopHeight = 0.5f + 0.9f * strength
+        hopHeight = 0.4f + 0.6f * strength
         hopSeconds = 0.46f - 0.16f * strength
         light(from, 0.55f + 0.45f * strength, if (band < 0.33f) 0 else if (band < 0.66f) 1 else 2)
     }
@@ -148,7 +148,7 @@ internal class MarbleWorld(private val seed: Int) {
 @Composable
 internal fun Marble(colours: NowColours, seed: Int, animated: Boolean, pulse: Pulse, calm: Boolean, modifier: Modifier = Modifier) {
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
-    val time = rememberTicker(animated, 33)
+    val time = rememberTicker(animated, 40)
     val world = remember(seed, animated) { if (animated) MarbleWorld(seed) else MarbleWorld.preview(seed) }
     val last = remember { longArrayOf(0L, 0L) }
     Canvas(modifier.fillMaxSize()) {
@@ -189,7 +189,7 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     fun depth(along: Float) = (along - world.cameraAt + ahead).coerceAtLeast(0.2f)
 
     val first = floor(world.cameraAt - 1.5f).toInt()
-    val last = first + 22
+    val last = first + 14
     for (i in last downTo first) {
         val pad = world.pad(i)
         val z = depth(i.toFloat())
@@ -215,11 +215,19 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         // Ground shadow and the floor's glow under a lit pad.
         val centre = px(i.toFloat(), pad.x, 0f)
         val unit = lens / z
-        scale(1f, 0.38f, Offset(centre.x, centre.y)) {
-            drawCircle(
-                Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.55f * fog), Color.Transparent), centre, pad.width * unit * 0.95f),
-                pad.width * unit * 0.95f, centre,
-            )
+        drawOval(
+            Color.Black.copy(alpha = 0.45f * fog), Offset(centre.x - pad.width * unit * 0.62f, centre.y - pad.depth * unit * 0.2f),
+            Size(pad.width * unit * 1.24f, pad.depth * unit * 0.4f),
+        )
+        val top = Path().apply {
+            val a = corner(-hw, -hd, thick); val b = corner(hw, -hd, thick); val d = corner(hw, hd, thick); val e = corner(-hw, hd, thick)
+            moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); lineTo(e.x, e.y); close()
+        }
+        if (z > 9f) {
+            // Far away: a flat top and a hairline are all the eye can use, and the TV has little to spare.
+            drawPath(top, lerp(base, hit, glow * 0.8f).copy(alpha = fog))
+            drawPath(top, edge.copy(alpha = 0.55f * fog), style = Stroke(1.dp.toPx()))
+            continue
         }
         // Front face (the slab's thickness), then the top.
         val front = Path().apply {
@@ -227,11 +235,6 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
             moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); lineTo(e.x, e.y); close()
         }
         drawPath(front, lerp(base, Color.Black, 0.35f).copy(alpha = fog))
-        drawPath(front, edge.copy(alpha = (0.28f + 0.4f * glow) * fog), style = Stroke(1.dp.toPx(), join = StrokeJoin.Round))
-        val top = Path().apply {
-            val a = corner(-hw, -hd, thick); val b = corner(hw, -hd, thick); val d = corner(hw, hd, thick); val e = corner(-hw, hd, thick)
-            moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); lineTo(e.x, e.y); close()
-        }
         val farEdge = corner(0f, -hd, thick)
         val nearEdge = corner(0f, hd, thick)
         drawPath(
@@ -244,11 +247,9 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         if (glow > 0.02f) drawPath(top, hit.copy(alpha = 0.6f * glow * fog))
         // The neon edge: the pad's colour, brighter where it was hit.
         drawPath(top, edge.copy(alpha = (0.6f + 0.4f * glow) * fog), style = Stroke(1.7.dp.toPx(), join = StrokeJoin.Round))
-        if (glow > 0.03f) {
-            drawCircle(
-                Brush.radialGradient(listOf(hit.copy(alpha = 0.75f * glow * fog), Color.Transparent), Offset(centre.x, (farEdge.y + nearEdge.y) / 2), pad.width * unit * 1.5f),
-                pad.width * unit * 1.5f, Offset(centre.x, (farEdge.y + nearEdge.y) / 2), blendMode = BlendMode.Plus,
-            )
+        if (glow > 0.25f) {
+            // The light thrown off the edge: the outline again, wide and faint, added to what is behind it.
+            drawPath(top, hit.copy(alpha = 0.3f * glow * fog), style = Stroke(7.dp.toPx(), join = StrokeJoin.Round), blendMode = BlendMode.Plus)
         }
     }
     // Rings from the pads that were hit.
@@ -277,14 +278,13 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
             tr, g, blendMode = BlendMode.Plus,
         )
     }
-    scale(1f, 0.38f, ground) {
-        drawCircle(Color.Black.copy(alpha = (0.5f - up * 0.25f).coerceAtLeast(0.15f)), r * (1.1f + up * 0.35f), ground)
-    }
+    val shadowR = r * (1.1f + up * 0.35f)
+    drawOval(Color.Black.copy(alpha = (0.5f - up * 0.25f).coerceAtLeast(0.15f)), Offset(ground.x - shadowR, ground.y - shadowR * 0.38f), Size(shadowR * 2, shadowR * 0.76f))
     val centre = px(p, x, up + radius)
     val flare = (world.glow[world.to] ?: 0f).coerceAtMost(1f)
     drawCircle(
-        Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.40f + 0.3f * flare), Color.Transparent), centre, r * 3.2f),
-        r * 3.2f, centre, blendMode = BlendMode.Plus,
+        Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.40f + 0.3f * flare), Color.Transparent), centre, r * 2.4f),
+        r * 2.4f, centre, blendMode = BlendMode.Plus,
     )
     drawImage(ball, dstOffset = androidx.compose.ui.unit.IntOffset((centre.x - r).toInt(), (centre.y - r).toInt()), dstSize = IntSize((r * 2).toInt(), (r * 2).toInt()))
     // A sharp window highlight and a rim of light, so it reads as a hard, polished sphere.
@@ -295,8 +295,6 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         lighten(colours.second).copy(alpha = 0.7f), 20f, 60f, false, Offset(centre.x - r * 0.94f, centre.y - r * 0.94f), Size(r * 1.88f, r * 1.88f),
         style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
     )
-    // Vignette and a lift at the horizon, for the lens.
-    drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to dim.copy(alpha = 0.7f), center = Offset(centreX, h * 0.55f), radius = w * 0.75f))
     if (calm) drawContext.canvas.restore()
 }
 

@@ -184,7 +184,13 @@ fun PlayerBackground(
         }
         HalfRes {
         Mesh(colours, animated && style != PlayerStyle.Still, pulse)
-        if (style == PlayerStyle.Marble) Box(Modifier.fillMaxSize().background(Color(0x8C000000)))
+        if (style == PlayerStyle.Marble) {
+            // The room is dark, darker at the edges: a lens vignette, drawn here at half resolution.
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color(0x73000000))
+                drawRect(Brush.radialGradient(0.45f to Color.Transparent, 1f to Color(0xB305060C), center = Offset(size.width * 0.64f, size.height * 0.55f), radius = size.width * 0.8f))
+            }
+        }
         if (style != PlayerStyle.Still && style != PlayerStyle.Marble) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
         when (style) {
             PlayerStyle.Waves -> Waves(seed, playing && animated, animated, colours, pulse)
@@ -231,7 +237,7 @@ private fun HalfRes(content: @Composable () -> Unit) {
  */
 @Composable
 private fun Mesh(colours: NowColours, animated: Boolean, pulse: Pulse) {
-    val time = rememberTicker(animated, 50)
+    val time = rememberTicker(animated, 100)
     Canvas(Modifier.fillMaxSize()) {
         val t = time.value / 1000f * (0.7f + 0.6f * pulse.energy())
         drawRect(colours.deep)
