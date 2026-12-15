@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
@@ -59,27 +58,16 @@ import tv.hearth.launcher.ui.Type
  * few pixels and stretched back: it reads as a heavy blur and costs one small picture per song.
  */
 @Composable
-fun NowCard(now: NowPlaying, width: Dp, requester: FocusRequester?, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val images = remember { PosterImages(File(context.cacheDir, "posters")) }
-    val art by produceState<Bitmap?>(now.art, now.art, now.artUrl) {
-        value = now.art ?: now.artUrl?.let { withContext(Dispatchers.IO) { images.load(it, width = 200) } }
-    }
+fun NowCard(now: NowPlaying, width: Dp, requester: FocusRequester?, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null) {
+    val art = rememberNowArt(now, 200)
     val frost = remember(art) { art?.let { BitmapShader(it.frost(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) } }
     val matrix = remember { Matrix() }
-    var clock by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(now) {
-        while (true) {
-            clock = SystemClock.elapsedRealtime()
-            if (!now.playing) break
-            delay(1_000)
-        }
-    }
+    val clock = rememberNowClock(now)
     val label = stringResource(R.string.now_playing, now.title)
     // Control Center is narrow: a smaller picture, and a long title slides past.
     val narrow = width < 250.dp
     Pressable(
-        now.controls::playPause, modifier.size(width, 76.dp),
+        onOpen ?: now.controls::playPause, modifier.size(width, 76.dp),
         onLongClick = now.controls::open, focusRequester = requester, focusedScale = 1.06f, label = label,
     ) { press ->
         Row(
@@ -119,13 +107,36 @@ fun NowCard(now: NowPlaying, width: Dp, requester: FocusRequester?, modifier: Mo
                         positionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, it, clock).toFloat() / it
                     }
                     Box(Modifier.weight(1f).height(4.dp)) { if (done != null) ProgressBar(done, Modifier.fillMaxWidth()) }
-                    Glyph(R.drawable.ic_next, Modifier.rotate(180f))
                     Glyph(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play)
-                    Glyph(R.drawable.ic_next)
                 }
             }
         }
     }
+}
+
+/** The artwork: the picture the app gave, or the one at its address, no wider than [width]. */
+@Composable
+internal fun rememberNowArt(now: NowPlaying, width: Int): Bitmap? {
+    val context = LocalContext.current
+    val images = remember { PosterImages(File(context.cacheDir, "posters")) }
+    val art by produceState<Bitmap?>(now.art, now.art, now.artUrl) {
+        value = now.art ?: now.artUrl?.let { withContext(Dispatchers.IO) { images.load(it, width = width) } }
+    }
+    return art
+}
+
+/** The TV's clock, moving every second while something plays, for working out how far in it is. */
+@Composable
+internal fun rememberNowClock(now: NowPlaying): Long {
+    var clock by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(now) {
+        while (true) {
+            clock = SystemClock.elapsedRealtime()
+            if (!now.playing) break
+            delay(1_000)
+        }
+    }
+    return clock
 }
 
 @Composable
@@ -133,9 +144,9 @@ private fun Glyph(icon: Int, modifier: Modifier = Modifier) {
     Image(painterResource(icon), null, modifier.size(13.dp))
 }
 
-private const val FROST = 32f
+internal const val FROST = 32f
 
-private fun Bitmap.frost(): Bitmap {
+internal fun Bitmap.frost(): Bitmap {
     val soft = if (config == Bitmap.Config.HARDWARE) copy(Bitmap.Config.ARGB_8888, false) else this
     return Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(soft, 4, 4, true), FROST.toInt(), FROST.toInt(), true)
 }

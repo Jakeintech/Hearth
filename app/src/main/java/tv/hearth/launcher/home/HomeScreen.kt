@@ -2,6 +2,7 @@ package tv.hearth.launcher.home
 
 import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.now.NowCard
+import tv.hearth.launcher.now.NowScreen
 import tv.hearth.launcher.now.NowPlaying
 import java.io.File
 import tv.hearth.launcher.shelf.PosterImages
@@ -206,9 +207,14 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val playing = model.now
     val nowRequester = remember { FocusRequester() }
     var onNow by remember { mutableStateOf(false) }
+    // The player, full screen: opened from the card, closed with Back.
+    var player by remember { mutableStateOf(false) }
+    val playerRequester = remember { FocusRequester() }
+    LaunchedEffect(player) { if (player) runCatching { playerRequester.requestFocus() } }
     // The card went from under the focus: back to the app.
     LaunchedEffect(playing == null) {
-        if (playing == null && onNow) {
+        if (playing == null && (player || onNow)) {
+            player = false
             onNow = false
             runCatching { requesters[model.state.focused]?.requestFocus() }
         }
@@ -236,7 +242,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val sounds = LocalSounds.current
     BackHandler(model.moving == null) {
         sounds.back()
-        if (full) {
+        if (player) {
+            player = false
+            runCatching { nowRequester.requestFocus() }
+        } else if (full) {
             wantsFull = false
             runCatching { requesters[state.focused]?.requestFocus() }
         } else if (onShelf || onNow) {
@@ -253,12 +262,20 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         fun focusCard(i: Int) = runCatching { cards[i]?.requestFocus() }
         fun focusTile() = runCatching { requesters[state.focused]?.requestFocus() }
         fun focusTop() = runCatching { if (playing != null) nowRequester.requestFocus() else clock.requestFocus() }
-        if (onNow) {
-            // Left and right skip, as the arrows drawn on the card say.
+        if (player) {
             when (dir) {
                 Dir.Left -> playing?.controls?.previous()
                 Dir.Right -> playing?.controls?.next()
-                Dir.Up -> runCatching { clock.requestFocus() }
+                Dir.Up, Dir.Down -> Unit
+            }
+            return
+        }
+        if (onNow) {
+            // Up opens the player, as it opens full-screen posters; the clock is to the right.
+            when (dir) {
+                Dir.Up -> player = true
+                Dir.Right -> runCatching { clock.requestFocus() }
+                Dir.Left -> Unit
                 Dir.Down -> if (style == ShelfStyle.Row) focusCard(card) else focusTile()
             }
             return
@@ -268,7 +285,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                 Dir.Left -> { chrome = true; if (card > 0) card-- }
                 Dir.Right -> { chrome = true; if (card < shelf.lastIndex) card++ }
                 Dir.Down -> chrome = false
-                Dir.Up -> { wantsFull = false; runCatching { clock.requestFocus() } }
+                Dir.Up -> { wantsFull = false; focusTop() }
             }
             return
         }
@@ -290,6 +307,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         val next = neighbor(index, dir, model.columns, home.size)
         if (next != null) runCatching { requesters[home[next].key]?.requestFocus() }
         else if (dir == Dir.Up) {
+            // On the app that is playing, Up goes straight to what it plays.
+            if (playing != null && state.focused == playing.packageName) { focusTop(); return }
             when (style) {
                 ShelfStyle.Carousel -> { chrome = true; wantsFull = true }
                 ShelfStyle.Row -> focusCard(card.coerceAtMost(shelf.lastIndex))
@@ -365,8 +384,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         )
         if (playing != null) {
             NowCard(
-                playing, 300.dp, nowRequester,
-                Modifier.align(Alignment.TopStart).padding(start = 26.dp, top = 16.dp)
+                playing, 300.dp, nowRequester, onOpen = { player = true },
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 26.dp, top = 16.dp)
                     .graphicsLayer { alpha = if (full) 0f else 1f - gridness() }
                     .onFocusChanged { onNow = it.hasFocus },
             )
@@ -374,6 +393,9 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         val owner = pictured?.key
         if (full && owner != null) {
             FullScreenShelf(shelf, card.coerceAtMost(shelf.lastIndex), chrome, pictured?.label.orEmpty(), stage, onOpen = { model.openPoster(owner, it) })
+        }
+        if (player && playing != null) {
+            NowScreen(playing, model.entry(playing.packageName)?.label ?: playing.packageName, playerRequester)
         }
     }
 

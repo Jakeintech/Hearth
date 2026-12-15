@@ -50,4 +50,6 @@
     <string name="shelf_minutes_left">%1$d min left</string>
     <string name="shelf_hours_left">%1$d hr %2$d min left</string>
     <string name="now_playing">Now playing: %1$s</string>
+    <string name="now_eyebrow">Now playing on %1$s</string>
+    <string name="now_hold_to_open">Hold OK to open %1$s</string>
 </resources>

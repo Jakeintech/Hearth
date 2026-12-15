@@ -47,4 +47,10 @@ class NowPlayingTest {
         )
         assertEquals(emptyList<String>(), NowListenerService::class.java.declaredMethods.map { it.name })
     }
+
+    @org.junit.Test fun clockText_showsMinutesAndSeconds_andHoursOnlyWhenThereAreSome() {
+        org.junit.Assert.assertEquals("0:00", clockText(-5))
+        org.junit.Assert.assertEquals("3:05", clockText(185_000))
+        org.junit.Assert.assertEquals("1:02:05", clockText(3_725_000))
+    }
 }

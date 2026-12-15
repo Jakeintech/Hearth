@@ -47,3 +47,12 @@ fun positionAt(position: Long, updatedAt: Long, speed: Float, playing: Boolean, 
     val moved = if (playing) position + ((now - updatedAt) * speed).toLong() else position
     return moved.coerceIn(0, duration ?: Long.MAX_VALUE)
 }
+
+/** "3:05", or "1:02:05" past an hour. */
+fun clockText(millis: Long): String {
+    val seconds = (millis / 1000).coerceAtLeast(0)
+    val h = seconds / 3600
+    val m = seconds % 3600 / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}

@@ -209,27 +209,76 @@ class HomeNavigationTest {
         await { rule.onNodeWithText("Resume") }
     }
 
-    @Test fun nowPlaying_isReachedFromTheTop_skipsPausesAndIsLeftAgain() {
-        val calls = mutableListOf<String>()
-        val controls = object : tv.hearth.launcher.now.Controls {
-            override fun playPause() { calls += "playPause" }
-            override fun next() { calls += "next" }
-            override fun previous() { calls += "previous" }
-            override fun open() { calls += "open" }
-        }
-        rule.runOnIdle {
-            model.showNow(tv.hearth.launcher.now.NowPlaying("p", "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls))
-        }
+    private val calls = mutableListOf<String>()
+    private val controls = object : tv.hearth.launcher.now.Controls {
+        override fun playPause() { calls += "playPause" }
+        override fun next() { calls += "next" }
+        override fun previous() { calls += "previous" }
+        override fun open() { calls += "open" }
+    }
+
+    private fun play(packageName: String = "p") = rule.runOnIdle {
+        model.showNow(tv.hearth.launcher.now.NowPlaying(packageName, "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls))
+    }
+
+    @Test fun nowPlaying_isReachedFromTheTop_thenClockIsToItsRight_andDownIsTheApps() {
+        play()
         await { rule.onNodeWithText("A song") }
         press(listOf(Key.DirectionUp))
         assertFocus("Now playing: A song")
-        press(listOf(Key.DirectionRight, Key.DirectionLeft, Key.DirectionCenter))
-        assertEquals(listOf("next", "previous", "playPause"), calls)
-        press(listOf(Key.DirectionUp))
+        press(listOf(Key.DirectionRight))
         assertFocus("Control Center")
         press(listOf(Key.DirectionLeft))
         assertFocus("Now playing: A song")
         press(listOf(Key.DirectionDown))
+        assertFocus("a1")
+    }
+
+    @Test fun nowPlaying_opensFullScreen_withUp_pausesWithOK_skipsWithTheArrows_andBackLeaves() {
+        play()
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        press(listOf(Key.DirectionRight, Key.DirectionLeft, Key.DirectionCenter))
+        assertEquals(listOf("next", "previous", "playPause"), calls)
+        press(listOf(Key.DirectionUp, Key.DirectionDown))
+        rule.onNodeWithText("NOW PLAYING ON P").assertExists()
+        back()
+        rule.onNodeWithText("NOW PLAYING ON P").assertDoesNotExist()
+        assertFocus("Now playing: A song")
+    }
+
+    @Test fun nowPlaying_okOnTheCard_alsoOpensFullScreen() {
+        play()
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionCenter))
+        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test fun onThePlayingApp_upGoesStraightToThePlayer() {
+        play("a1")
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp))
+        assertFocus("Now playing: A song")
+    }
+
+    @Test fun fullScreenPosters_upGoesToThePlayer_whenSomethingPlays() {
+        publish("wide")
+        await { rule.onNodeWithText("Press Up for full screen") }
+        play()
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        assertFocus("Now playing: A song")
+    }
+
+    @Test fun theMusicStopping_closesThePlayer() {
+        play()
+        await { rule.onNodeWithText("A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("NOW PLAYING ON P") }
+        rule.runOnIdle { model.showNow(null) }
+        rule.waitForIdle()
+        rule.onNodeWithText("NOW PLAYING ON P").assertDoesNotExist()
         assertFocus("a1")
     }
 

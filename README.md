@@ -61,8 +61,10 @@ own still photographs.
 
 ### Now playing
 
-A frosted card with the song, artwork and progress, on Home and in Control Center. Press Up to reach it;
-OK pauses, left and right skip, holding OK opens the app.
+A frosted card with the song, artwork and progress, top left on Home and in Control Center. Press Up to
+reach it; on the app that is playing, one Up is enough. Up or OK on the card opens the player full
+screen: the artwork large on a field of its colours, the time gone and left, and the controls. There OK
+pauses, left and right skip, holding OK opens the app and Back returns.
 
     scripts/install.sh <serial> --now-playing
 
