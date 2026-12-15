@@ -201,6 +201,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         showsLyrics = on
     }
 
+    var lyricsLead by mutableStateOf(settings.lyricsLead)
+        private set
+
+    fun chooseLyricsLead(millis: Int) {
+        settings.lyricsLead = millis
+        lyricsLead = millis
+    }
+
+    /** Down on the Lyrics tab: off, then on with the words shown 0, 0.25, 0.5 ... seconds early, then off. */
+    fun stepLyrics() {
+        val steps = LYRICS_LEADS
+        if (!showsLyrics) {
+            chooseLyrics(true)
+            chooseLyricsLead(steps.first())
+        } else {
+            val next = steps.indexOf(lyricsLead) + 1
+            if (next in 1..steps.lastIndex) chooseLyricsLead(steps[next]) else chooseLyrics(false)
+        }
+    }
+
     var playsSounds by mutableStateOf(settings.sounds)
         private set
 
@@ -266,3 +286,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 const val TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
+
+/** The steps of how early the words can be shown, in milliseconds. */
+val LYRICS_LEADS = listOf(0, 250, 500, 750, 1000, 1500)

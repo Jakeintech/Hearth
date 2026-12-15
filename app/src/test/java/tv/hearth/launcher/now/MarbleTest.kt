@@ -7,56 +7,93 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarbleTest {
+    private fun course(seed: Int = 7, seconds: Float = 0.5f) = Course(seed, { seconds }, { false }, { 0.5f })
+
     @Test fun pads_areTheSameEveryTimeForASeed_andDifferAcrossSeeds() {
-        val a = MarbleWorld(5).pad(7)
-        val b = MarbleWorld(5).pad(7)
-        assertEquals(a.x, b.x, 0f)
-        assertEquals(a.width, b.width, 0f)
-        assertTrue(MarbleWorld(5).pad(7).x != MarbleWorld(99).pad(7).x)
+        assertEquals(course(7).x(5), course(7).x(5), 0f)
+        assertEquals(course(7).y(9), course(7).y(9), 0f)
+        assertTrue(course(7).x(5) != course(8).x(5))
     }
 
-    @Test fun aHit_sendsTheMarbleToTheNextPad_andLightsTheOneItLeft() {
-        val w = MarbleWorld(1)
-        w.onset(0.8f, 0.1f)
-        assertTrue((w.glow[0] ?: 0f) > 0.5f)
-        repeat(30) { w.step(0.02f) }
-        assertEquals(1, w.from)
-        assertEquals(1, w.to)
-        assertEquals(1f, w.along(), 0.001f)
-        assertTrue(w.height() < 0.05f)
+    @Test fun pads_runDownTheScreen_alternatingSides() {
+        val c = course()
+        for (j in 0 until 20) assertTrue(c.y(j + 1) > c.y(j))
+        assertTrue(c.x(0) < 0f && c.x(1) > 0f && c.x(2) < 0f)
     }
 
-    @Test fun midHop_theMarbleIsAboveThePads_andFartherOnAfterEachHit() {
-        val w = MarbleWorld(1)
-        w.onset(1f, 0.5f)
-        w.step(0.15f)
-        assertTrue(w.height() > 0.3f)
-        repeat(3) { w.onset(0.5f, 0.5f); repeat(30) { w.step(0.02f) } }
-        assertEquals(4f, w.along(), 0.001f)
+    @Test fun aLongerGap_makesALongerDrop() {
+        assertTrue(course(seconds = 1.0f).drop(0) > course(seconds = 0.2f).drop(0))
     }
 
-    @Test fun aHitMidHop_doesNotLoseGround() {
-        val w = MarbleWorld(2)
-        w.onset(0.6f, 0.5f)
-        w.step(0.1f)
-        w.onset(0.6f, 0.5f)
-        repeat(40) { w.step(0.02f) }
-        assertTrue(w.along() >= 2f)
+    @Test fun aFlight_leavesRising_peaksAtTheApex_thenFallsOntoTheNextPad() {
+        val c = course()
+        val out = FloatArray(2)
+        c.flight(3, 0f, out)
+        assertEquals(c.y(3), out[1], 1e-4f)
+        assertEquals(c.x(3), out[0], 1e-4f)
+        c.flight(3, c.riseShare(3), out)
+        assertEquals(c.y(3) - c.apex(3), out[1], 1e-4f)
+        c.flight(3, 1f, out)
+        assertEquals(c.y(4), out[1], 1e-4f)
+        assertEquals(c.x(4), out[0], 1e-4f)
+        // Up first, then down and past where it started.
+        c.flight(3, c.riseShare(3) / 2, out)
+        assertTrue(out[1] < c.y(3))
+        c.flight(3, 0.95f, out)
+        assertTrue(out[1] > c.y(3))
     }
 
-    @Test fun theCameraFollowsTheMarble() {
-        val w = MarbleWorld(3)
-        repeat(6) { w.onset(0.6f, 0.5f); repeat(30) { w.step(0.02f) } }
-        repeat(100) { w.step(0.02f) }
-        assertEquals(6f, w.cameraAt, 0.05f)
+    @Test fun gravity_isTheOneThatMakesTheFlightLastTheGap() {
+        val c = course()
+        val g = c.gravity(2, 0.6f)
+        // Rise time a / v plus fall time from the apex, with that gravity, adds up to the gap.
+        val a = c.apex(2)
+        val total = Math.sqrt(2.0 * a / g) + Math.sqrt(2.0 * (a + c.drop(2)) / g)
+        assertEquals(0.6, total, 1e-3)
     }
 
-    @Test fun glowAndRings_dieAway() {
-        val w = MarbleWorld(4)
-        w.onset(1f, 0.9f)
-        repeat(200) { w.step(0.02f) }
-        assertTrue(w.rings.isEmpty())
-        assertTrue(w.glow.isEmpty())
+    @Test fun aHit_landsTheMarbleOnTheNextPad_andLightsIt() {
+        val w = MarbleWorld(7)
+        repeat(3) { w.step(0.05f) }
+        // Past a quarter of the flight: the hit hurries the landing onto the hit.
+        repeat(4) { w.step(0.05f) }
+        val before = w.pad
+        w.onset(0.8f, 0.2f)
+        repeat(6) { w.step(0.02f) }
+        assertEquals(before + 1, w.pad)
+        assertTrue((w.glow[before + 1] ?: 0f) > 0.3f)
+    }
+
+    @Test fun withNoHits_itKeepsFalling_neverStandingStill() {
+        val w = MarbleWorld(7)
+        repeat(100) { w.step(0.05f) }
+        assertTrue(w.pad >= 8)
+    }
+
+    @Test fun theCameraFollowsTheMarbleDown() {
+        val w = MarbleWorld(7)
+        repeat(100) { w.step(0.05f) }
+        assertTrue(w.camY > 3f)
+        assertTrue(Math.abs(w.camY - w.y) < 1.5f)
+    }
+
+    @Test fun glowAndRingsAndNotes_dieAway() {
+        val w = MarbleWorld(7)
+        repeat(20) { w.step(0.05f) }
+        w.onset(0.9f, 0.5f)
+        repeat(8) { w.step(0.02f) }
+        assertTrue(w.glow.isNotEmpty())
+        repeat(100) { w.step(0.05f) }
+        assertTrue(w.rings.size <= 4 && w.notes.size <= 4)
+    }
+
+    @Test fun aLanding_squashesTheMarble_thenItRecovers() {
+        val w = MarbleWorld(7)
+        repeat(60) { w.step(0.05f) }
+        var peak = 0f
+        repeat(60) { w.step(0.02f); peak = maxOf(peak, w.squash) }
+        assertTrue(peak > 0.5f)
+        assertTrue(w.squash < peak)
     }
 
     @Test fun onsetDetector_findsAJump_andIgnoresSteadySound() {
@@ -84,21 +121,10 @@ class MarbleTest {
         assertNull(d.feed(b, t + 150))
     }
 
-    @Test fun preview_hasTheMarbleMidRun() {
-        val w = MarbleWorld.preview(7)
-        assertTrue(w.along() > 1f)
-    }
 
-    @Test fun eachHit_letsGoANote_pickedByWhereItLanded_andItFadesAway() {
-        val w = MarbleWorld(1)
-        w.onset(0.6f, 0.1f)
-        assertEquals(2, w.notes.last().kind)
-        w.onset(0.6f, 0.5f)
-        assertEquals(0, w.notes.last().kind)
-        w.onset(0.6f, 0.9f)
-        assertEquals(1, w.notes.last().kind)
-        repeat(150) { w.step(0.02f) }
-        assertTrue(w.notes.isEmpty())
+    @Test fun preview_hasTheMarbleMidRun() {
+        val w = MarbleWorld.preview(3)
+        assertTrue(w.pad > 0)
     }
 
     @Test fun aLivelierSong_movesTheDustFaster() {
@@ -119,60 +145,70 @@ class WordTrackTest {
     @Test fun theMarbleLandsOnEachWord_atTheWordsStart() {
         val track = WordTrack.of(song)
         val starts = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
-        val before = track.pose(starts[1] - 1, true)
-        val at = track.pose(starts[1], true)
-        assertEquals(0, before.landed)
-        assertEquals(1, at.landed)
-        assertEquals(1f, at.along - 1f + 1f, 0.01f)
+        assertEquals(0, track.pose(starts[1] - 1).pad)
+        assertEquals(1, track.pose(starts[1]).pad)
+        assertEquals(0f, track.pose(starts[1]).u, 0.01f)
     }
 
-    @Test fun aHopLeavesOneWordEarlier_soTheFlightLastsAsLongAsTheWordBefore() {
+    @Test fun theFlightLastsExactlyAsLongAsTheGapBetweenTheWords() {
         val track = WordTrack.of(song)
         val s = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
-        val mid = track.pose((s[0] + s[1]) / 2, true, 0.6f)
-        assertTrue(mid.height > 0.05f)
-        assertTrue(mid.along > 0f && mid.along < 1f)
-        assertTrue(!mid.gliding)
+        val pose = track.pose((s[0] + s[1]) / 2)
+        assertEquals((s[1] - s[0]) / 1000f, pose.seconds, 1e-3f)
+        assertEquals(0.5f, pose.u, 0.05f)
+        assertTrue(!pose.gliding)
     }
 
-    @Test fun aLongRest_isRolledAcrossAsARunOfSmallPads_notOneGiantLeap() {
+    @Test fun aLongRest_isRolledAcrossAsARunOfSmallRailPads_notOneGiantFall() {
         val track = WordTrack.of(song)
-        // After "six" the next word is some seconds away: the marble is gliding, low.
         val s = wordStarts(listOf("five", "six"), 3_000, 9_000)
-        val during = track.pose(s[1] + 2_000, true, 0.6f)
+        val during = track.pose(s[1] + 2_000)
         assertTrue(during.gliding)
-        assertTrue(during.height < 0.15f)
-        val landedAtSeven = track.pose(9_000, true)
-        assertTrue(landedAtSeven.landed > during.landed)
+        assertTrue(during.seconds < 0.6f)
+        assertTrue(track.isRest(during.pad) || track.isRest(during.pad + 1))
+        // And it lands on "seven" on time.
+        assertTrue(track.pose(9_000).pad > during.pad)
+        assertTrue(!track.isRest(track.pose(9_000).pad))
     }
 
     @Test fun beforeTheFirstWord_andAfterTheLast_itRests() {
         val track = WordTrack.of(song)
-        assertEquals(0f, track.pose(0, true).along, 0f)
-        assertTrue(track.pose(60_000, true).height < 0.05f)
+        assertEquals(0, track.pose(0).pad)
+        assertEquals(0f, track.pose(0).u, 0f)
+        assertEquals(track.pose(60_000).pad, track.pads - 1)
     }
 
     @Test fun paused_itSitsOnAPad_notMidAir() {
         val track = WordTrack.of(song)
         val s = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
-        assertTrue(track.pose((s[0] + s[1]) / 2, false).height < 0.05f)
+        assertEquals(0f, track.pose((s[0] + s[1]) / 2, playing = false).u, 0f)
     }
 
-    @Test fun longerFlightsLeapHigher() {
-        assertTrue(WordTrack.heightFor(700, 5) > WordTrack.heightFor(200, 5))
-        assertTrue(WordTrack.heightFor(100, 3) < 0.3f)
+    @Test fun seeking_needsNoReplay_theSamePositionGivesTheSamePose() {
+        val track = WordTrack.of(song)
+        val a = track.pose(5_000)
+        track.pose(1_000); track.pose(90_000)
+        val b = track.pose(5_000)
+        assertEquals(a.pad, b.pad)
+        assertEquals(a.u, b.u, 0f)
     }
 
     @Test fun noWords_noTrack() {
         assertTrue(WordTrack.of(listOf(Lyric(0, ""), Lyric(5_000, " "))).isEmpty())
     }
 
-    @Test fun padsAcrossARest_areRails_andTheOnesOnWordsAreNot() {
+    @Test fun aWordsRun_isWorldDriven_theWorldFollowsThePose() {
         val track = WordTrack.of(song)
-        val s = wordStarts(listOf("five", "six"), 3_000, 9_000)
-        val during = track.pose(s[1] + 2_000, true)
-        assertTrue(track.isRest(during.landed) || track.isRest(during.landed + 1))
-        assertTrue(!track.isRest(0))
-        assertTrue(!track.isRest(track.pose(1_000, true).landed))
+        val w = MarbleWorld(7, track)
+        val s = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
+        w.drive(track.pose(s[1] - 5))
+        w.step(0.02f)
+        assertEquals(0, w.pad)
+        w.drive(track.pose(s[1] + 1))
+        w.step(0.02f)
+        assertEquals(1, w.pad)
+        // Landing on a word lights its pad and lets a note go.
+        assertTrue((w.glow[1] ?: 0f) > 0.3f)
+        assertEquals(1, w.notes.size)
     }
 }

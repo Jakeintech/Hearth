@@ -105,6 +105,8 @@ fun NowScreen(
     intensity: Int = 2,
     /** Whether lyrics are switched on; the Lyrics tab says so and offers the switch. */
     lyricsOn: Boolean = false,
+    /** How early the words are shown, in milliseconds. */
+    lyricsLead: Int = 0,
     /** False after a few idle seconds of playing: the controls fade and only the picture and the words remain. */
     controls: Boolean = true,
 ) {
@@ -128,7 +130,7 @@ fun NowScreen(
         label = stringResource(R.string.now_playing, now.title),
     ) {
         PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying,
-            lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) })
+            lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) + lyricsLead })
         when (tab) {
             PlayerTab.Backgrounds -> {
                 Tile(colours, 28.dp, fade.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
@@ -142,11 +144,11 @@ fun NowScreen(
             }
             PlayerTab.Lyrics -> {
                 when {
-                    lyrics != null -> LyricsPage(now, art, lyrics, colours)
+                    lyrics != null -> LyricsPage(now, art, lyrics, colours, lyricsLead)
                     !lyricsOn -> LyricsNote(now, art, stringResource(R.string.now_lyrics_off_title), stringResource(R.string.now_lyrics_off_body))
                     else -> LyricsNote(now, art, stringResource(R.string.now_lyrics_none_title), stringResource(R.string.now_lyrics_none_body))
                 }
-                LyricsSwitch(lyricsOn, colours, fade.align(Alignment.TopEnd).padding(top = 78.dp, end = 48.dp))
+                LyricsSwitch(lyricsOn, lyricsLead, colours, fade.align(Alignment.TopEnd).padding(top = 78.dp, end = 48.dp))
                 Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
             PlayerTab.UpNext -> {
@@ -424,20 +426,24 @@ private fun BoxScope.LyricsNote(now: NowPlaying, art: Bitmap?, title: String, bo
 
 /** A small glass capsule that says whether lyrics are on; Down on this tab (or OK, when off) switches it. */
 @Composable
-private fun LyricsSwitch(on: Boolean, colours: NowColours, modifier: Modifier) {
+private fun LyricsSwitch(on: Boolean, lead: Int, colours: NowColours, modifier: Modifier) {
     Row(
         modifier.liquidGlass(Dp.Infinity, colours.accent, lit = on).padding(horizontal = 18.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(9.dp).clip(CircleShape).background(if (on) Color.White else Color(0x59FFFFFF)))
         BasicText(stringResource(if (on) R.string.now_lyrics_on else R.string.now_lyrics_off), style = Type.Caption.copy(color = Color.White))
+        if (on) {
+            val seconds = java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 2 }.format(lead / 1000.0)
+            BasicText(stringResource(R.string.now_lyrics_lead, seconds), style = Type.Caption.copy(color = Color(0xCCFFFFFF)))
+        }
         BasicText(stringResource(R.string.now_lyrics_switch_hint), style = Type.Caption.copy(color = Color(0x99FFFFFF)))
     }
 }
 
 /** The words: one line at a time, large at the top of the tile, lit word by word as it is sung. */
 @Composable
-private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyric>, colours: NowColours) {
+private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyric>, colours: NowColours, lead: Int) {
     Row(
         Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 76.dp),
         horizontalArrangement = Arrangement.spacedBy(36.dp),
@@ -447,20 +453,25 @@ private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyri
             BasicText(now.title, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             BasicText(now.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Lyrics(now, lyrics, colours, Modifier.weight(1f).height(292.dp))
+        Lyrics(now, lyrics, colours, lead, Modifier.weight(1f).height(292.dp))
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
-private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, modifier: Modifier) {
+private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lead: Int, modifier: Modifier) {
     var index by remember(lines) { mutableIntStateOf(-1) }
     var position by remember(lines) { mutableLongStateOf(0L) }
     // Wake often while a line is being sung, so the words light on time; the line changes on its own beat.
-    LaunchedEffect(lines, now) {
+    LaunchedEffect(lines, now, lead) {
         while (true) {
-            position = heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime())
+            position = heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) + lead
+            val before = index
             index = lineAt(lines, position)
+            // Developer aid: `setprop log.tag.HearthSync DEBUG` logs each line change with the clock, to line up against hits.
+            if (index != before && android.util.Log.isLoggable("HearthSync", android.util.Log.DEBUG)) {
+                android.util.Log.d("HearthSync", "line=$index at=${lines.getOrNull(index)?.atMillis} pos=$position up=${SystemClock.uptimeMillis()}")
+            }
             if (!now.playing) break
             delay(70)
         }

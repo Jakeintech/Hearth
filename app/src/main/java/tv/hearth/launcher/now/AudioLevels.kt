@@ -123,6 +123,7 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         detector.feed(raw, stamp)?.let {
             lastOnset = it
             onsets++
+            if (android.util.Log.isLoggable("HearthSync", android.util.Log.DEBUG)) android.util.Log.d("HearthSync", "onset up=$stamp strength=${it.strength} band=${it.band}")
             synchronized(frames) { hits.addLast(stamp to it); while (hits.size > 8) hits.removeFirst() }
         }
         // A kick: the bass jumps well above its own recent average, and is a fair part of the peak.

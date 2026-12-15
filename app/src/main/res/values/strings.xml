@@ -67,7 +67,8 @@
     <string name="now_lyrics_none_body">lrclib.net has no timed words for this song, or it is still looking.</string>
     <string name="now_lyrics_on">Lyrics on</string>
     <string name="now_lyrics_off">Lyrics off</string>
-    <string name="now_lyrics_switch_hint">Down to switch</string>
+    <string name="now_lyrics_switch_hint">Down to change</string>
+    <string name="now_lyrics_lead">%1$s s early</string>
     <string name="now_intensity">Intensity</string>
     <string name="style_marble">Marble</string>
     <string name="style_orbs">Orbs</string>

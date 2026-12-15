@@ -8,6 +8,7 @@ import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.sound.Sounds
 import tv.hearth.launcher.shelf.PosterImages
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -17,7 +18,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -321,6 +321,12 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionCenter))
         await { rule.onNodeWithText("Sing") }
         assertEquals(true, model.showsLyrics)
+        // Down steps how early the words show (0.5 s by default), and past the last step it switches them off.
+        press(listOf(Key.DirectionDown))
+        assertEquals(750, model.lyricsLead)
+        assertEquals(true, model.showsLyrics)
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        assertEquals(1500, model.lyricsLead)
         press(listOf(Key.DirectionDown))
         await { rule.onNodeWithText("Lyrics are off") }
         assertEquals(false, model.showsLyrics)
@@ -374,9 +380,9 @@ class HomeNavigationTest {
         press(listOf(Key.DirectionUp, Key.DirectionUp))
         await { rule.onNodeWithText("Backgrounds") }
         rule.runOnIdle { model.showNow(null) }
-        rule.waitForIdle()
+        // The player waits a moment (between songs an app can report nothing) before it gives the screen up.
+        rule.waitUntil(timeoutMillis = 5_000) { runCatching { assertFocus("a1") }.isSuccess }
         rule.onNodeWithText("Backgrounds").assertDoesNotExist()
-        assertFocus("a1")
     }
 
     @Test fun aSoundForEachMove_andNoneAtTheEndOfARow() {

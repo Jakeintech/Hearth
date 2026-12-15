@@ -266,10 +266,15 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     val tabs = tabsFor(playing?.upNext?.isNotEmpty() == true)
     // A tab whose content went (the song changed, the queue emptied) gives way to the song.
     LaunchedEffect(tabs) { if (tab !in tabs) tab = PlayerTab.NowPlaying }
-    // The card went from under the focus: back to the app.
+    // The card went from under the focus: back to the app. Between two songs an app can report nothing for a
+    // moment, so the player waits a little before it gives the screen up.
+    val current by androidx.compose.runtime.rememberUpdatedState(playing)
     LaunchedEffect(playing == null) {
-        if (playing == null) nowOpen = false
-        if (playing == null && (player || onNow)) {
+        if (playing != null) return@LaunchedEffect
+        delay(PLAYER_GRACE_MILLIS)
+        if (current != null) return@LaunchedEffect
+        nowOpen = false
+        if (player || onNow) {
             player = false
             onNow = false
             runCatching { requesters[model.state.focused]?.requestFocus() }
@@ -343,7 +348,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                     Dir.Down -> when {
                         tab == PlayerTab.UpNext && queueIndex < queue.lastIndex -> queueIndex++
                         tab == PlayerTab.Backgrounds -> model.chooseIntensity((model.visualIntensity + 1) % 5)
-                        tab == PlayerTab.Lyrics -> model.chooseLyrics(!model.showsLyrics)
+                        tab == PlayerTab.Lyrics -> model.stepLyrics()
                     }
                     Dir.Left, Dir.Right -> if (tab == PlayerTab.Backgrounds) style(if (dir == Dir.Left) -1 else 1) else playing?.let { song ->
                         val now = SystemClock.uptimeMillis()
@@ -505,7 +510,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                         else -> playing.controls.playPause()
                     }
                 },
-                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity, lyricsOn = model.showsLyrics,
+                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity, lyricsOn = model.showsLyrics, lyricsLead = model.lyricsLead,
                 controls = controlsShown,
             )
         }
@@ -553,6 +558,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
 
 private const val REST_MILLIS = 400L
 private const val IDLE_MILLIS = 5_000L
+private const val PLAYER_GRACE_MILLIS = 1_500L
 private const val DOUBLE_TAP_MILLIS = 500L
 private val GridGround = Color(0xFF17171A)
 private val GridShelf = Color(0xFF454549)

@@ -5,167 +5,263 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import tv.hearth.launcher.R
 
-/** One glass pad on the path: where it sits across it, its size, its turn, which cover colour it carries. */
-internal class Pad(val x: Float, val width: Float, val depth: Float, val yaw: Float, val colour: Int)
-
-/** A musical note let go by a hit: it rises from the pad, swaying, and fades. */
+/** A musical note let go by a landing: it rises from the pad, swaying, and fades. */
 internal class Note(val pad: Int, val kind: Int, val colour: Int, val size: Float, val phase: Float, var age: Float = 0f)
 
 /** A pad that has just been hit, ringing out. */
 internal class Ring(val pad: Int, val colour: Int, var age: Float = 0f)
 
 /**
- * The marble run, as a small simulation in path units (one pad is one unit along): pads in a winding line
- * made the same way every time from the song's seed, and a marble that leaves the pad it stands on at every
- * hit in the sound and lands on the next. The sound decides when; this decides the rest.
+ * The pads the marble falls through, in world units (one unit is a third of the screen's height), y growing
+ * downward. They are laid out the same way every time from the song's seed, alternating left and right, with
+ * the drop to each next pad growing with the time the marble has to fall: a long gap makes a long drop.
+ *
+ * A flight from one pad to the next is a real fall. The marble leaves the pad rising to an apex [apex] above
+ * it, then falls under gravity to the next pad. Given the apex and the drop, the gravity that makes the whole
+ * flight last exactly [seconds] has a closed form, and the shape of the flight as a share of its time does not
+ * depend on it, so [flight] needs only that share.
  */
-internal class MarbleWorld(private val seed: Int) {
-    private val phase = (seed.mod(628)) / 100f
-    var from = 0
-        private set
-    var to = 0
-        private set
-    var hop = 1f
-        private set
-    private var hopHeight = 0.8f
-    private var hopSeconds = 0.4f
-    val glow = HashMap<Int, Float>()
-    val flash = HashMap<Int, Int>()
-    val rings = ArrayList<Ring>()
-    val notes = ArrayList<Note>()
-    /** Specks of light drifting up through the room: x, y (0 to 1 of the screen), rise speed, twinkle phase, size. */
-    val dust = Array(44) { i -> floatArrayOf(noise(i, 11), noise(i, 12), 0.4f + noise(i, 13), noise(i, 14) * 6.28f, 0.6f + noise(i, 15)) }
-    var cameraAt = 0f
-        private set
-    var cameraX = 0f
-        private set
-    var clock = 0f
-        private set
-
-    /** How lively the song feels, 0 (hushed) to 1 (driving): speeds the camera and the dust, and swells the glow. */
-    var mood = 0.5f
-    val trail = ArrayDeque<FloatArray>()
-    private var trailTimer = 0f
+internal class Course(
+    private val seed: Int,
+    private val seconds: (Int) -> Float,
+    private val rest: (Int) -> Boolean,
+    private val weight: (Int) -> Float,
+) {
+    private val ys = ArrayList<Float>().apply { add(0f) }
+    private val phase = seed.mod(628) / 100f
 
     private fun noise(i: Int, k: Int): Float {
         val v = sin(i * 12.9898 + k * 78.233 + seed * 0.001) * 43758.5453
         return (v - floor(v)).toFloat()
     }
 
-    fun pad(i: Int): Pad = Pad(
-        x = 1.5f * sin(i * 0.55f + phase) + 0.6f * sin(i * 1.37f + 1.3f) + (noise(i, 1) - 0.5f) * 0.4f,
-        width = 1.15f + 0.5f * noise(i, 2),
-        depth = 0.78f + 0.3f * noise(i, 3),
-        yaw = (noise(i, 4) - 0.5f) * 0.5f,
-        colour = (i + (noise(i, 5) * 3f).toInt()).mod(3),
-    )
+    fun isRest(j: Int) = rest(j)
 
-    /** Set when the lyrics decide where the marble is (see [WordTrack]); otherwise the hits in the sound do. */
-    /** Which pads are a rail laid across a rest (only when the words steer). */
-    var rest: (Int) -> Boolean = { false }
+    fun gliding(j: Int) = rest(j) || rest(j + 1)
 
-    var driven: Pose? = null
-        private set
-    private var lastLanded = -1
+    /** How far pad [j + 1] lies below pad [j]. */
+    fun drop(j: Int): Float = if (gliding(j)) 0.34f else 0.5f + 0.5f * seconds(j).coerceIn(0.1f, 1f)
 
-    /** Where the marble is along the path, across it, and how high above the pads. */
-    fun along(): Float = driven?.along ?: (from + (to - from) * smooth(hop))
+    /** How high the marble rises after leaving pad [j]. */
+    fun apex(j: Int): Float = if (gliding(j)) 0.03f else 0.10f + 0.24f * weight(j).coerceIn(0f, 1f)
 
-    fun across(): Float {
-        if (driven == null) return pad(from).x + (pad(to).x - pad(from).x) * smooth(hop)
-        val a = along()
-        val i = floor(a).toInt()
-        val f = a - i
-        return pad(i).x + (pad(i + 1).x - pad(i).x) * smooth(f)
+    fun y(j: Int): Float {
+        while (ys.size <= j) {
+            val k = ys.size - 1
+            ys.add(ys[k] + drop(k))
+        }
+        return ys[j.coerceAtLeast(0)]
     }
 
-    fun height(): Float = driven?.height ?: if (to == from) 0.02f * (1f + sin(clock * 3f)) else hopHeight * 4f * hop * (1f - hop)
+    fun x(j: Int): Float {
+        val side = if (j.mod(2) == 0) -1f else 1f
+        val reach = if (rest(j)) 0.12f else 0.38f + 0.5f * noise(j, 1)
+        return side * reach + 0.3f * sin(j * 0.7f + phase)
+    }
+
+    /** The slab's turn in radians: alternately one way and the other, about 18 degrees, a little different each. */
+    fun tilt(j: Int): Float = (if (j.mod(2) == 0) -1f else 1f) * (0.31f + (noise(j, 2) - 0.5f) * 0.24f)
+
+    fun width(j: Int): Float = if (rest(j)) 0.5f else 0.95f + 0.2f * noise(j, 3)
+
+    fun colour(j: Int): Int = j.mod(3)
+
+    /** Share of the flight spent rising before the fall begins. */
+    fun riseShare(j: Int): Float {
+        val a = apex(j)
+        return sqrt(a) / (sqrt(a) + sqrt(a + drop(j)))
+    }
+
+    /** Gravity, in units per second squared, that makes the flight from [j] last [seconds]. */
+    fun gravity(j: Int, seconds: Float): Float {
+        val a = apex(j)
+        val k = (sqrt(2f * a) + sqrt(2f * (a + drop(j)))) / seconds.coerceAtLeast(0.05f)
+        return k * k
+    }
+
+    /** Fills [out] with the marble's x and y after share [u] of the flight from pad [j] to the next. */
+    fun flight(j: Int, u: Float, out: FloatArray) {
+        val a = apex(j)
+        val dy = drop(j)
+        val ua = riseShare(j)
+        val y0 = y(j)
+        out[1] = if (u < ua) {
+            val s = u / ua
+            y0 - a * (1f - (1f - s) * (1f - s))
+        } else {
+            val s = ((u - ua) / (1f - ua)).coerceIn(0f, 1f)
+            y0 - a + (a + dy) * s * s
+        }
+        val ease = u * u * (3f - 2f * u)
+        val x0 = x(j)
+        out[0] = x0 + (x(j + 1) - x0) * (0.7f * u + 0.3f * ease)
+    }
+}
+
+/**
+ * The marble run as a small simulation. Pads lie below the marble, which falls from one to the next and lands
+ * on each as the song says: on a sung word when the lyrics are known ([drive]), otherwise on each hit in the
+ * sound ([onset]), landing the instant it is heard.
+ */
+internal class MarbleWorld(private val seed: Int, val track: WordTrack? = null) {
+    private val liveWeights = HashMap<Int, Float>()
+    val course: Course = if (track != null) {
+        Course(seed, { track.seconds(it) }, { track.isRest(it) }, { track.weight(it) })
+    } else {
+        Course(seed, { LIVE_SECONDS }, { false }, { liveWeights[it] ?: 0.5f })
+    }
+
+    /** The pad the marble last landed on, and how far through its flight to the next it is. */
+    var pad = 0
+        private set
+    var u = 0f
+        private set
+    private var seconds = LIVE_SECONDS
+    private var rate = 1f / LIVE_SECONDS
+    private var lastOnsetAt = -1f
+    private var landedStrength = 0.5f
+    private var landedBand = 0.5f
+    private var lastLanded = -1
+
+    val glow = HashMap<Int, Float>()
+    val flash = HashMap<Int, Int>()
+    val rings = ArrayList<Ring>()
+    val notes = ArrayList<Note>()
+
+    /** Specks of light drifting up through the room: x, y (0 to 1 of the screen), rise speed, twinkle phase, size. */
+    val dust = Array(44) { i -> floatArrayOf(hash(i, 11), hash(i, 12), 0.4f + hash(i, 13), hash(i, 14) * 6.28f, 0.6f + hash(i, 15)) }
+
+    /** The marble, in world units, at the pad's surface; and the camera that follows it down. */
+    var x = 0f
+        private set
+    var y = 0f
+        private set
+    var camX = 0f
+        private set
+    var camY = 0f
+        private set
+    var clock = 0f
+        private set
+
+    /** 1 at the instant of a landing, falling away: the squash of the marble. */
+    var squash = 0f
+        private set
+
+    /** How lively the song feels, 0 (hushed) to 1 (driving): speeds the camera and the dust, and swells the glow. */
+    var mood = 0.5f
+    val trail = ArrayDeque<FloatArray>()
+    private var trailTimer = 0f
+    private val at = FloatArray(2)
+
+    private fun hash(i: Int, k: Int): Float {
+        val v = sin(i * 12.9898 + k * 78.233 + seed * 0.001) * 43758.5453
+        return (v - floor(v)).toFloat()
+    }
 
     /** The pad the marble is heading for. */
-    fun target(): Int = if (driven != null) floor(along()).toInt() + 1 else to
+    fun target(): Int = pad + 1
 
-    /** Follow the words: the marble is where [pose] says, and a landing lights its pad and lets a note go. */
+    /** Follow the words: the marble is where [pose] says. A landing lights its pad and lets a note go. */
     fun drive(pose: Pose) {
-        driven = pose
-        if (pose.landed != lastLanded) {
+        pad = pose.pad
+        u = pose.u
+        seconds = pose.seconds
+        if (pose.pad != lastLanded) {
             val first = lastLanded < 0
-            lastLanded = pose.landed
-            if (!first) {
-                light(pose.landed, if (pose.gliding) 0.25f else 0.5f + 0.45f * pose.weight, pose.landed.mod(3))
-                if (!pose.gliding) {
-                    val kind = if (pose.weight > 0.65f) 2 else if (pose.weight > 0.4f) 0 else 1
-                    notes.add(Note(pose.landed, kind, pose.landed.mod(3), 0.6f + 0.7f * pose.weight, noise(pose.landed, 22) * 6.28f))
-                    if (notes.size > 7) notes.removeAt(0)
-                }
-            }
+            lastLanded = pose.pad
+            if (!first) landed(pose.pad, pose.weight, pose.gliding, pose.pad.mod(3))
         }
     }
 
     /** A hit in the sound while the words steer: the pad ahead flares, a little, without moving the marble. */
     fun accent(strength: Float, band: Float) {
-        light(target(), 0.2f + 0.3f * strength, if (band < 0.33f) 0 else if (band < 0.66f) 1 else 2)
+        light(target(), 0.2f + 0.3f * strength, bandColour(band), ring = false)
     }
 
-    private fun smooth(u: Float) = u * u * (3f - 2f * u)
+    private fun bandColour(band: Float) = if (band < 0.33f) 0 else if (band < 0.66f) 1 else 2
 
-    /** A hit in the sound: the marble leaves its pad now, which rings out, and heads for the next. */
+    /**
+     * A hit in the sound with no words to follow: the marble lands on it now. Early in a flight it is only
+     * an accent; later the flight is hurried so that the landing falls on the hit, in about 70 ms.
+     */
     fun onset(strength: Float, band: Float) {
-        if (hop < 1f) from = to
-        to = from + 1
-        hop = 0f
-        hopHeight = 0.4f + 0.6f * strength
-        hopSeconds = 0.46f - 0.16f * strength
-        val colour = if (band < 0.33f) 0 else if (band < 0.66f) 1 else 2
-        light(from, 0.55f + 0.45f * strength, colour)
-        // Each hit lets a note go: a low one is a quarter note, a middling one an eighth, a bright one a beamed pair,
-        // and a very hard hit now and then a clef.
-        val kind = if (strength > 0.92f && noise(from, 21) > 0.55f) 3 else if (band < 0.33f) 2 else if (band < 0.66f) 0 else 1
-        notes.add(Note(from, kind, colour, 0.6f + 0.7f * strength, noise(from, 22) * 6.28f))
-        if (notes.size > 7) notes.removeAt(0)
+        if (track != null) return
+        if (lastOnsetAt >= 0f) {
+            val gap = clock - lastOnsetAt
+            if (gap in 0.2f..1.2f) seconds += (gap.coerceIn(0.28f, 0.8f) - seconds) * 0.3f
+        }
+        lastOnsetAt = clock
+        landedStrength = strength
+        landedBand = band
+        if (u > 0.25f) rate = max(rate, (1f - u) / 0.07f) else light(target(), 0.2f + 0.3f * strength, bandColour(band), ring = false)
     }
 
-    private fun light(pad: Int, amount: Float, colour: Int) {
-        glow[pad] = maxOf(glow[pad] ?: 0f, amount)
-        flash[pad] = colour
-        rings.add(Ring(pad, colour))
-        if (rings.size > 4) rings.removeAt(0)
+    private fun landed(at: Int, weight: Float, gliding: Boolean, colour: Int) {
+        squash = if (gliding) 0.3f else 1f
+        light(at, if (gliding) 0.25f else 0.5f + 0.45f * weight, colour, ring = !gliding)
+        if (!gliding) {
+            val kind = if (weight > 0.65f) 2 else if (weight > 0.4f) 0 else 1
+            notes.add(Note(at, kind, colour, 0.6f + 0.7f * weight, hash(at, 22) * 6.28f))
+            if (notes.size > 4) notes.removeAt(0)
+        }
+    }
+
+    private fun light(at: Int, amount: Float, colour: Int, ring: Boolean) {
+        glow[at] = maxOf(glow[at] ?: 0f, amount)
+        flash[at] = colour
+        if (ring) {
+            rings.add(Ring(at, colour))
+            if (rings.size > 4) rings.removeAt(0)
+        }
     }
 
     fun step(dt: Float) {
         clock += dt
-        if (hop < 1f) {
-            hop += dt / hopSeconds
-            if (hop >= 1f) {
-                hop = 1f
-                from = to
-                light(to, 0.35f, (to + 1).mod(3))
+        if (track == null) {
+            u += rate * dt
+            if (u >= 1f) {
+                u -= 1f
+                pad++
+                liveWeights[pad] = landedStrength
+                landed(pad, landedStrength, false, bandColour(landedBand))
+                rate = 1f / seconds
             }
         }
-        val follow = 1f - exp(-dt * (3.4f + 2.2f * mood))
-        cameraAt += (along() - cameraAt) * follow
-        cameraX += (across() - cameraX) * (1f - exp(-dt * 2.2f))
+        course.flight(pad, u.coerceIn(0f, 1f), at)
+        x = at[0]
+        y = at[1]
+        // The camera follows the smooth descent of the course, not each bounce, so the marble is seen to bounce
+        // and the world does not shake.
+        val base = course.y(pad) + (course.y(pad + 1) - course.y(pad)) * u.coerceIn(0f, 1f)
+        val first = clock <= dt * 1.5f
+        val follow = if (first) 1f else 1f - exp(-dt / 0.16f)
+        camY += (base + 0.25f - camY) * follow
+        camX += (x * 0.5f - camX) * (if (first) 1f else 1f - exp(-dt / 0.45f))
+        squash *= exp(-dt * 16f)
         val fade = exp(-dt * 3.2f)
         val it = glow.entries.iterator()
         while (it.hasNext()) {
@@ -173,9 +269,9 @@ internal class MarbleWorld(private val seed: Int) {
             e.setValue(e.value * fade)
             if (e.value < 0.01f) it.remove()
         }
-        rings.removeAll { (it.age + dt) > 1.2f }
+        rings.removeAll { (it.age + dt) > 0.9f }
         rings.forEach { it.age += dt }
-        notes.removeAll { it.age + dt > 2.0f }
+        notes.removeAll { it.age + dt > 1.1f }
         notes.forEach { it.age += dt }
         for (d in dust) {
             d[1] -= d[2] * dt * (0.03f + 0.07f * mood)
@@ -184,16 +280,18 @@ internal class MarbleWorld(private val seed: Int) {
         trailTimer += dt
         if (trailTimer > 0.03f) {
             trailTimer = 0f
-            trail.addFirst(floatArrayOf(along(), across(), height()))
-            if (trail.size > 14) trail.removeLast()
+            trail.addFirst(floatArrayOf(x, y))
+            if (trail.size > 8) trail.removeLast()
         }
     }
 
     companion object {
+        const val LIVE_SECONDS = 0.45f
+
         /** A world a moment into a tune, for a still picture. */
         fun preview(seed: Int): MarbleWorld = MarbleWorld(seed).also { w ->
-            repeat(40) { n ->
-                if (n % 14 == 6) w.onset(0.7f, (n % 3) / 2f)
+            repeat(60) { n ->
+                if (n % 9 == 4) w.onset(0.7f, (n % 3) / 2f)
                 w.step(0.05f)
             }
         }
@@ -201,9 +299,8 @@ internal class MarbleWorld(private val seed: Int) {
 }
 
 /**
- * The marble run as the picture behind the player: a glass marble hopping along glowing glass pads toward the
- * camera's far end, one hop per hit in the song, in perspective, with the pads fading into the dark and the
- * camera riding along and kicking on the beat. Drawn at full resolution: it is sharp, small things.
+ * The marble run as the picture behind the player: a glass marble falling down the screen from glowing glass
+ * pad to pad, landing on each as the song says, with the camera following it down.
  */
 @Composable
 internal fun Marble(
@@ -215,8 +312,7 @@ internal fun Marble(
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
     val notes = listOf(R.drawable.fx_note1, R.drawable.fx_note2, R.drawable.fx_note3, R.drawable.fx_note4).map { ImageBitmap.imageResource(it) }
     val time = rememberTicker(animated, 40)
-    val world = remember(seed, animated) { if (animated) MarbleWorld(seed) else MarbleWorld.preview(seed) }
-    world.rest = track?.let { t -> { pad: Int -> t.isRest(pad) } } ?: { false }
+    val world = remember(seed, animated, track) { if (animated) MarbleWorld(seed, track) else MarbleWorld.preview(seed) }
     val last = remember { longArrayOf(0L, 0L) }
     Canvas(modifier.fillMaxSize()) {
         val now = time.value
@@ -226,7 +322,7 @@ internal fun Marble(
             val heard = pulse.takeOnset()
             if (track != null) {
                 // The words steer; the sound adds accents.
-                world.drive(track.pose(where.value(), playing, pulse.energy().coerceIn(0f, 1f)))
+                world.drive(track.pose(where.value(), playing))
                 if (heard != null) world.accent(heard.strength, heard.band)
             } else if (heard != null) {
                 world.onset(heard.strength, heard.band)
@@ -246,19 +342,25 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
     val w = size.width
     val h = size.height
     if (calm) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = 0.45f })
-    val lens = w * 0.46f * (1f + 0.025f * beat)
-    val centreX = w * 0.64f
-    val horizon = h * 0.10f
-    val cameraHeight = 2.2f
-    val ahead = 3.0f
-    val sway = sin(world.clock * 0.35f) * 0.25f
-    val dim = Color(0xFF05060C)
+    val course = world.course
+    val unit = h * 0.30f * (1f + 0.018f * beat)
+    val spread = 1.5f
+    val anchorX = w * 0.62f
+    val anchorY = h * 0.42f
+    fun sx(x: Float) = anchorX + (x - world.camX) * unit * spread
+    fun sy(y: Float) = anchorY + (y - world.camY) * unit
 
-    fun px(along: Float, across: Float, up: Float): Offset {
-        val z = (along - world.cameraAt + ahead).coerceAtLeast(0.2f)
-        return Offset(centreX + (across - world.cameraX - sway) * lens / z, horizon + (cameraHeight - up) * lens / z)
+    // Light blooming round the pads that were just hit: large, soft, added to what is behind.
+    val glows = world.glow.entries.sortedByDescending { it.value }.take(3)
+    for (g in glows) {
+        val centre = Offset(sx(course.x(g.key)), sy(course.y(g.key)))
+        val radius = unit * 2.4f
+        val tint = colours.trio[world.flash[g.key] ?: 0]
+        drawCircle(
+            Brush.radialGradient(listOf(lighten(tint).copy(alpha = (0.42f * g.value).coerceAtMost(0.5f)), Color.Transparent), centre, radius),
+            radius, centre, blendMode = BlendMode.Plus,
+        )
     }
-    fun depth(along: Float) = (along - world.cameraAt + ahead).coerceAtLeast(0.2f)
 
     // Specks of light rising through the room: livelier songs fill it, brighter ones make more of them.
     val speck = lighten(colours.third)
@@ -269,137 +371,115 @@ private fun DrawScope.scene(world: MarbleWorld, colours: NowColours, ball: Image
         drawCircle(speck.copy(alpha = (0.12f + 0.4f * world.mood) * twinkle), (1.1f + 1.9f * d[4]).dp.toPx(), Offset(d[0] * w, d[1] * h))
     }
 
-    val first = floor(world.cameraAt - 1.5f).toInt()
-    val last = first + 14
-    for (i in last downTo first) {
-        val pad = world.pad(i)
-        val z = depth(i.toFloat())
-        if (z < 0.5f) continue
-        val far = (1f - ((z - ahead) / 17f).coerceIn(0f, 1f)).let { it * it }
-        val nearUp = ((z - 1.9f) / 1.4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-        val fog = far * nearUp
-        if (fog < 0.02f) continue
-        val glow = world.glow[i] ?: 0f
-        val edge = if (world.rest(i)) Color(0xFFE6ECF4) else lighten(colours.trio[pad.colour])
-        val base = lerp(colours.trio[pad.colour], Color.Black, 0.74f)
-        val hit = colours.trio[world.flash[i] ?: pad.colour]
-        val c = cos(pad.yaw)
-        val s = sin(pad.yaw)
-        fun corner(dx: Float, dz: Float, up: Float): Offset {
-            val ox = dx * c - dz * s
-            val oz = dx * s + dz * c
-            return px(i + oz, pad.x + ox, up)
-        }
-        val rail = world.rest(i)
-        val hw = if (rail) pad.width * 0.09f else pad.width / 2
-        val hd = pad.depth / 2
-        val thick = 0.2f - 0.09f * glow
-        // Ground shadow and the floor's glow under a lit pad.
-        val centre = px(i.toFloat(), pad.x, 0f)
-        val unit = lens / z
-        drawOval(
-            Color.Black.copy(alpha = 0.45f * fog), Offset(centre.x - pad.width * unit * 0.62f, centre.y - pad.depth * unit * 0.2f),
-            Size(pad.width * unit * 1.24f, pad.depth * unit * 0.4f),
-        )
-        val top = Path().apply {
-            val a = corner(-hw, -hd, thick); val b = corner(hw, -hd, thick); val d = corner(hw, hd, thick); val e = corner(-hw, hd, thick)
-            moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); lineTo(e.x, e.y); close()
-        }
-        if (z > 9f) {
-            // Far away: a flat top and a hairline are all the eye can use, and the TV has little to spare.
-            drawPath(top, lerp(base, hit, glow * 0.8f).copy(alpha = fog))
-            drawPath(top, edge.copy(alpha = 0.55f * fog), style = Stroke(1.dp.toPx()))
-            continue
-        }
-        // Front face (the slab's thickness), then the top.
-        val front = Path().apply {
-            val a = corner(-hw, hd, thick); val b = corner(hw, hd, thick); val d = corner(hw, hd, 0f); val e = corner(-hw, hd, 0f)
-            moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(d.x, d.y); lineTo(e.x, e.y); close()
-        }
-        drawPath(front, lerp(base, Color.Black, 0.35f).copy(alpha = fog))
-        val farEdge = corner(0f, -hd, thick)
-        val nearEdge = corner(0f, hd, thick)
-        drawPath(
-            top,
-            Brush.verticalGradient(
-                listOf(lerp(base, Color.White, 0.12f + 0.2f * glow).copy(alpha = fog), base.copy(alpha = fog)),
-                startY = farEdge.y, endY = nearEdge.y,
-            ),
-        )
-        if (glow > 0.02f) drawPath(top, hit.copy(alpha = 0.6f * glow * fog))
-        // The neon edge: the pad's colour, brighter where it was hit.
-        drawPath(top, edge.copy(alpha = (0.6f + 0.4f * glow) * fog), style = Stroke(1.7.dp.toPx(), join = StrokeJoin.Round))
-        if (glow > 0.25f) {
-            // The light thrown off the edge: the outline again, wide and faint, added to what is behind it.
-            drawPath(top, hit.copy(alpha = 0.3f * glow * fog), style = Stroke(7.dp.toPx(), join = StrokeJoin.Round), blendMode = BlendMode.Plus)
+    // A far layer of dark pads, moving slower than the near ones, for depth.
+    val farStep = 1.1f
+    val farFirst = floor((world.camY * 0.5f - 2.2f) / farStep).toInt()
+    for (k in farFirst..farFirst + 6) {
+        val fy = k * farStep + 0.4f * sin(k * 2.3f)
+        val fx = (if (k.mod(2) == 0) -1.4f else 1.5f) + 0.5f * sin(k * 1.7f)
+        val c = Offset(anchorX + (fx - world.camX * 0.5f) * unit * spread * 0.55f, anchorY + (fy - world.camY * 0.5f) * unit * 0.55f)
+        rotate(if (k.mod(2) == 0) -14f else 14f, c) {
+            drawRoundRect(Color(0xFF10121C).copy(alpha = 0.55f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f))
+            drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(c.x - unit * 0.32f, c.y - unit * 0.12f), Size(unit * 0.64f, unit * 0.24f), CornerRadius(unit * 0.05f), style = Stroke(1.dp.toPx()))
         }
     }
-    // Rings from the pads that were hit.
+
+    // The pads: those just passed, the ones the marble is on and heading for, and the ones further down.
+    val first = (world.pad - 2).coerceAtLeast(0)
+    for (j in first..world.pad + 8) {
+        val glow = world.glow[j] ?: 0f
+        val rail = course.isRest(j)
+        val cx = sx(course.x(j))
+        val below = course.y(j) - world.y
+        // Fades into the dark far below, and as it is left behind above.
+        val seen = (if (below > 0f) 1f - below / 4.6f else 1f + below / 2.6f).coerceIn(0f, 1f)
+        if (seen < 0.04f) continue
+        val press = 3.dp.toPx() * (glow * glow)
+        val cy = sy(course.y(j)) + press
+        val wpx = course.width(j) * unit
+        val hpx = if (rail) unit * 0.07f else wpx * 0.42f
+        val thick = if (rail) unit * 0.04f else 7.dp.toPx()
+        val corner = CornerRadius(if (rail) hpx / 2 else 8.dp.toPx())
+        val tint = colours.trio[course.colour(j)]
+        val hit = colours.trio[world.flash[j] ?: course.colour(j)]
+        val left = cx - wpx / 2
+        val top = cy - hpx / 2
+        rotate(Math.toDegrees(course.tilt(j).toDouble()).toFloat() * (if (rail) 0.5f else 1f), Offset(cx, cy)) {
+            // The peg it stands on, and the slab's thickness.
+            if (!rail) drawLine(lerp(tint, Color.Black, 0.6f).copy(alpha = 0.55f * seen), Offset(cx, cy + hpx / 2), Offset(cx, cy + hpx / 2 + unit * 0.22f), 3.dp.toPx(), StrokeCap.Round)
+            drawRoundRect(lerp(tint, Color.Black, 0.75f).copy(alpha = seen), Offset(left, top + thick), Size(wpx, hpx), corner)
+            if (rail) {
+                drawRoundRect(Color(0xFFD5DCE6).copy(alpha = 0.85f * seen), Offset(left, top), Size(wpx, hpx), corner)
+                drawRoundRect(Color.White.copy(alpha = 0.8f * seen), Offset(left, top), Size(wpx, hpx * 0.45f), corner)
+            } else {
+                drawRoundRect(tint.copy(alpha = (0.22f + 0.6f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner)
+                // A sheen across the glass, and the inset colour band at its edge that reads as refraction.
+                drawRoundRect(
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f * seen), Color.Transparent), Offset(left, top), Offset(left + wpx * 0.6f, top + hpx)),
+                    Offset(left, top), Size(wpx, hpx), corner,
+                )
+                drawRoundRect(lighten(tint).copy(alpha = 0.3f * seen), Offset(left + 2.dp.toPx(), top + 2.dp.toPx()), Size(wpx - 4.dp.toPx(), hpx - 4.dp.toPx()), corner, style = Stroke(1.dp.toPx()))
+                drawRoundRect(Color.White.copy(alpha = (0.55f + 0.45f * glow) * seen), Offset(left, top), Size(wpx, hpx), corner, style = Stroke(1.2.dp.toPx()))
+                if (glow > 0.03f) {
+                    drawRoundRect(hit.copy(alpha = 0.75f * glow * seen), Offset(left, top), Size(wpx, hpx), corner, blendMode = BlendMode.Plus)
+                    drawRoundRect(hit.copy(alpha = 0.35f * glow * seen), Offset(left - 3.dp.toPx(), top - 3.dp.toPx()), Size(wpx + 6.dp.toPx(), hpx + 6.dp.toPx()), CornerRadius(11.dp.toPx()), style = Stroke(6.dp.toPx()), blendMode = BlendMode.Plus)
+                }
+            }
+        }
+    }
+
+    // Two ripples spreading out from each landing, flat on the pad.
     for (ring in world.rings) {
-        val at = px(ring.pad.toFloat(), world.pad(ring.pad).x, 0f)
-        val z = depth(ring.pad.toFloat())
-        val r = (0.35f + ring.age * 1.1f) * lens / z
-        val a = (1f - ring.age / 1.2f).coerceIn(0f, 1f)
-        scale(1f, 0.38f, at) {
-            drawCircle(colours.trio[ring.colour].copy(alpha = 0.55f * a), r, at, style = Stroke(2.dp.toPx()), blendMode = BlendMode.Plus)
+        val at = Offset(sx(course.x(ring.pad)), sy(course.y(ring.pad)))
+        val a = (1f - ring.age / 0.9f).coerceIn(0f, 1f)
+        val r = (0.18f + ring.age * 0.85f) * unit
+        scale(1f, 0.4f, at) {
+            drawCircle(colours.trio[ring.colour].copy(alpha = 0.5f * a), r, at, style = Stroke(1.6.dp.toPx()), blendMode = BlendMode.Plus)
+            if (ring.age > 0.07f) drawCircle(colours.trio[ring.colour].copy(alpha = 0.3f * a), r * 0.72f, at, style = Stroke(1.2.dp.toPx()), blendMode = BlendMode.Plus)
         }
     }
-    // Notes let go by the hits, rising and swaying out of the pads.
+
+    // Notes let go by the landings, rising and swaying out of the pads.
     for (n in world.notes) {
-        val pad = world.pad(n.pad)
-        val z = depth(n.pad.toFloat())
-        val at = px(n.pad.toFloat(), pad.x + sin(n.age * 2.4f + n.phase) * 0.4f, 0.45f + n.age * 0.95f)
-        val size = 0.62f * n.size * lens / z
-        val life = (n.age / 2.0f).coerceIn(0f, 1f)
-        val alpha = (n.age / 0.12f).coerceIn(0f, 1f) * (1f - life) * (1f - life)
+        val rise = n.age * 0.55f
+        val at = Offset(sx(course.x(n.pad)) + sin(n.age * 2.6f + n.phase) * unit * 0.12f, sy(course.y(n.pad)) - unit * (0.3f + rise))
+        val size = 0.34f * n.size * unit
+        val alpha = (n.age / 0.1f).coerceIn(0f, 1f) * (1f - n.age / 1.1f).coerceIn(0f, 1f)
         drawImage(
-            noteArt[n.kind], dstOffset = androidx.compose.ui.unit.IntOffset((at.x - size / 2).toInt(), (at.y - size / 2).toInt()),
-            dstSize = IntSize(size.toInt(), size.toInt()), alpha = alpha,
+            noteArt[n.kind], dstOffset = IntOffset((at.x - size / 2).toInt(), (at.y - size / 2).toInt()),
+            dstSize = IntSize(size.toInt().coerceAtLeast(1), size.toInt().coerceAtLeast(1)), alpha = alpha,
             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(lighten(colours.trio[n.colour]), BlendMode.Modulate),
             blendMode = BlendMode.Plus,
         )
     }
-    // The marble: trail, shadow, halo, the glass, its highlights.
-    val p = world.along()
-    val x = world.across()
-    val up = world.height()
-    val radius = 0.34f
-    val ground = px(p, x, 0f)
-    val unit = lens / depth(p)
-    val r = radius * unit
-    // A ribbon of light behind it.
+
+    // The marble: a silk trail, the halo, the glass, its highlights.
+    val r = 0.31f * unit
+    val foot = Offset(sx(world.x), sy(world.y))
     val ribbon = lighten(colours.accent)
     for (n in 0 until world.trail.size - 1) {
-        val a = px(world.trail[n][0], world.trail[n][1], world.trail[n][2] + radius)
-        val b = px(world.trail[n + 1][0], world.trail[n + 1][1], world.trail[n + 1][2] + radius)
-        val fade = 1f - n / 14f
-        drawLine(ribbon.copy(alpha = 0.55f * fade), a, b, strokeWidth = r * 0.32f * fade, cap = StrokeCap.Round, blendMode = BlendMode.Plus)
+        val a = Offset(sx(world.trail[n][0]), sy(world.trail[n][1]) - r)
+        val b = Offset(sx(world.trail[n + 1][0]), sy(world.trail[n + 1][1]) - r)
+        val fade = 1f - n / 8f
+        drawLine(ribbon.copy(alpha = 0.5f * fade), a, b, strokeWidth = r * 0.5f * fade, cap = StrokeCap.Round, blendMode = BlendMode.Plus)
     }
-    world.trail.forEachIndexed { n, t ->
-        val g = px(t[0], t[1], t[2] + radius)
-        val tr = r * (0.75f - n * 0.07f)
+    val squash = world.squash
+    scale(1f + 0.10f * squash, 1f - 0.10f * squash, foot) {
+        val centre = Offset(foot.x, foot.y - r * 0.9f)
+        val flare = (world.glow[world.target()] ?: 0f).coerceAtMost(1f)
+        val halo = r * 2.4f
         drawCircle(
-            Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.45f * (1f - n / 7f)), Color.Transparent), g, tr),
-            tr, g, blendMode = BlendMode.Plus,
+            Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.36f + 0.3f * flare), Color.Transparent), centre, halo),
+            halo, centre, blendMode = BlendMode.Plus,
+        )
+        drawImage(ball, dstOffset = IntOffset((centre.x - r).toInt(), (centre.y - r).toInt()), dstSize = IntSize((r * 2).toInt(), (r * 2).toInt()))
+        // A sharp window highlight and a rim of light, so it reads as a hard, polished sphere.
+        drawOval(Color.White.copy(alpha = 0.9f), Offset(centre.x - r * 0.52f, centre.y - r * 0.62f), Size(r * 0.46f, r * 0.24f))
+        drawArc(
+            lighten(colours.second).copy(alpha = 0.7f), 20f, 60f, false, Offset(centre.x - r * 0.94f, centre.y - r * 0.94f), Size(r * 1.88f, r * 1.88f),
+            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
         )
     }
-    val shadowR = r * (1.1f + up * 0.35f)
-    drawOval(Color.Black.copy(alpha = (0.5f - up * 0.25f).coerceAtLeast(0.15f)), Offset(ground.x - shadowR, ground.y - shadowR * 0.38f), Size(shadowR * 2, shadowR * 0.76f))
-    val centre = px(p, x, up + radius)
-    val flare = (world.glow[world.target()] ?: 0f).coerceAtMost(1f)
-    drawCircle(
-        Brush.radialGradient(listOf(lighten(colours.accent).copy(alpha = 0.40f + 0.3f * flare), Color.Transparent), centre, r * 2.4f),
-        r * 2.4f, centre, blendMode = BlendMode.Plus,
-    )
-    drawImage(ball, dstOffset = androidx.compose.ui.unit.IntOffset((centre.x - r).toInt(), (centre.y - r).toInt()), dstSize = IntSize((r * 2).toInt(), (r * 2).toInt()))
-    // A sharp window highlight and a rim of light, so it reads as a hard, polished sphere.
-    drawOval(
-        Color.White.copy(alpha = 0.9f), Offset(centre.x - r * 0.52f, centre.y - r * 0.62f), Size(r * 0.46f, r * 0.24f),
-    )
-    drawArc(
-        lighten(colours.second).copy(alpha = 0.7f), 20f, 60f, false, Offset(centre.x - r * 0.94f, centre.y - r * 0.94f), Size(r * 1.88f, r * 1.88f),
-        style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
-    )
     if (calm) drawContext.canvas.restore()
 }
 
