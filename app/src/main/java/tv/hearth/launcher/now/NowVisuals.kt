@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ enum class PlayerStyle(val id: String, @StringRes val label: Int) {
     Waves("waves", R.string.style_waves),
     Spectrum("spectrum", R.string.style_spectrum),
     Orbs("orbs", R.string.style_orbs),
+    Marble("marble", R.string.style_marble),
     Still("still", R.string.style_still);
 
     companion object {
@@ -161,6 +163,8 @@ fun PlayerBackground(
     colours: NowColours,
     modifier: Modifier = Modifier,
     pulse: Pulse = Pulse.Drawn,
+    /** Quieter, for tabs with words on them. */
+    calm: Boolean = false,
 ) {
     Box(modifier.fillMaxSize()) {
         if (style == PlayerStyle.Earth && photo != null) {
@@ -180,7 +184,8 @@ fun PlayerBackground(
         }
         HalfRes {
         Mesh(colours, animated && style != PlayerStyle.Still, pulse)
-        if (style != PlayerStyle.Still) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
+        if (style == PlayerStyle.Marble) Box(Modifier.fillMaxSize().background(Color(0x8C000000)))
+        if (style != PlayerStyle.Still && style != PlayerStyle.Marble) Light(colours, animated, pulse, ring = style != PlayerStyle.Orbs)
         when (style) {
             PlayerStyle.Waves -> Waves(seed, playing && animated, animated, colours, pulse)
             PlayerStyle.Spectrum -> Bars(
@@ -192,6 +197,7 @@ fun PlayerBackground(
             else -> Unit
         }
         }
+        if (style == PlayerStyle.Marble) Marble(colours, seed, animated, pulse, calm)
     }
 }
 

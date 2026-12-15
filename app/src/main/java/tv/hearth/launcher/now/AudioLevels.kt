@@ -32,6 +32,15 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
     @Volatile var live = false
         private set
 
+    /** Counts up once per hit; read [lastOnset] when it changes. */
+    @Volatile var onsets = 0
+        private set
+
+    @Volatile var lastOnset: Onset? = null
+        private set
+
+    private val detector = OnsetDetector()
+
     private var visualizer: Visualizer? = null
     private var frames = 0
     private var peak = PEAK_FLOOR
@@ -84,6 +93,10 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
             sum += level
         }
         loudness = (sum / bands).coerceIn(0f, 1f)
+        detector.feed(level, android.os.SystemClock.uptimeMillis())?.let {
+            lastOnset = it
+            onsets++
+        }
         // A kick: the bass jumps well above its own recent average, and is a fair part of the peak.
         val lowBands = max(1, bands / 8)
         var bass = 0f
@@ -108,6 +121,43 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         private const val RANGE_DB = 40f
         private const val TILT_DB = 14f
         private const val PEAK_FLOOR = 12f
+    }
+}
+
+/** A note-like hit in the sound: how hard it was, and where in the spectrum (0 bass, 1 treble) it landed. */
+class Onset(val strength: Float, val band: Float)
+
+/**
+ * Finds hits: moments when many bands rise together faster than they have lately. It sums how much each band
+ * has gone up since the last capture (spectral flux), and calls it a hit when that is well above its own
+ * recent average and not too soon after the last one.
+ */
+class OnsetDetector(private val minGapMillis: Long = 110L) {
+    private var previous: FloatArray? = null
+    private val history = ArrayDeque<Float>()
+    private var lastAt = Long.MIN_VALUE / 2
+
+    fun feed(levels: FloatArray, nowMillis: Long): Onset? {
+        val before = previous
+        previous = levels.copyOf()
+        if (before == null) return null
+        var flux = 0f
+        var weighted = 0f
+        for (i in levels.indices) {
+            val rise = levels[i] - before[i]
+            if (rise > 0f) {
+                flux += rise
+                weighted += rise * i
+            }
+        }
+        val mean = if (history.isEmpty()) 0f else history.average().toFloat()
+        val deviation = if (history.size < 2) 0f else kotlin.math.sqrt(history.map { (it - mean) * (it - mean) }.average().toFloat())
+        history.addLast(flux)
+        if (history.size > 24) history.removeFirst()
+        val bar = max(mean + 1.4f * deviation, 1.2f)
+        if (flux < bar || nowMillis - lastAt < minGapMillis) return null
+        lastAt = nowMillis
+        return Onset(((flux - mean) / (flux + 1f)).coerceIn(0.2f, 1f), (weighted / flux / (levels.size - 1)).coerceIn(0f, 1f))
     }
 }
 
@@ -210,6 +260,17 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
         if (!live) return 0f
         advance()
         return shownBeat * gain
+    }
+
+    private var seenOnsets = 0
+
+    /** The newest hit since the last call, or null. Only while the sound is measured. */
+    fun takeOnset(): Onset? {
+        val l = levels?.takeIf { it.live } ?: return null
+        val count = l.onsets
+        if (count == seenOnsets) return null
+        seenOnsets = count
+        return l.lastOnset
     }
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */

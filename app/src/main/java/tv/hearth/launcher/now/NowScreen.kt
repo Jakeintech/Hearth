@@ -121,7 +121,7 @@ fun NowScreen(
         onLongClick = now.controls::open, focusRequester = requester, focusedScale = 1f,
         label = stringResource(R.string.now_playing, now.title),
     ) {
-        PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse)
+        PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying)
         when (tab) {
             PlayerTab.Backgrounds -> {
                 Tile(colours, 28.dp, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
@@ -142,7 +142,7 @@ fun NowScreen(
                 Transport(now, colours, Modifier.align(Alignment.BottomCenter))
             }
             PlayerTab.NowPlaying -> {
-                InfoPage(now, appName, art, seed, colours, pulse)
+                if (style == PlayerStyle.Marble) MarbleInfo(now, appName, art) else InfoPage(now, appName, art, seed, colours, pulse)
                 Transport(now, colours, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -219,6 +219,22 @@ private fun BoxScope.UpNextPage(now: NowPlaying, art: Bitmap?, index: Int, onTab
                     if (entry.artist.isNotEmpty()) BasicText(entry.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+/** With the marble run behind, the song is a small card in the corner and the scene gets the screen. */
+@Composable
+private fun BoxScope.MarbleInfo(now: NowPlaying, appName: String, art: Bitmap?) {
+    Row(
+        Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 76.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(art, 112.dp)
+        Column(Modifier.width(430.dp)) {
+            Chip(appName)
+            BasicText(now.title, Modifier.padding(top = 8.dp), style = Type.Hero.copy(fontSize = 32.sp, lineHeight = 35.sp, letterSpacing = (-0.03).em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(now.artist, style = Type.Title.copy(color = Color(0xE6FFFFFF), fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -353,13 +369,13 @@ private fun Compact(now: NowPlaying, art: Bitmap?, seed: Int, colours: NowColour
 /** The choices of moving background, each a still of what it looks like; the one in use is ringed. */
 @Composable
 private fun Strip(current: PlayerStyle, art: Bitmap?, photo: Bitmap?, seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PlayerStyle.entries.forEach { style ->
             val chosen = style == current
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val shape = RoundedCornerShape(16.dp)
                 Box(
-                    Modifier.size(width = 142.dp, height = 80.dp).clip(shape).drawBehind {
+                    Modifier.size(width = 118.dp, height = 70.dp).clip(shape).drawBehind {
                         if (chosen) drawRoundRect(Color.White, cornerRadius = CornerRadius(16.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     }.padding(if (chosen) 3.dp else 0.dp).clip(shape),
                 ) {
