@@ -52,6 +52,8 @@ void main() {
     vec2 o = (cell - vec2(0.5, 0.45)) * vec2(1.0, outside);
     float lamp = exp(-dot(o, o) * 9.0);
     float shape = 0.80 + 0.20 * n.z - 0.10 * abs(n.x);
+    // The sides of letters are kept dark, so that their faces read.
+    shape *= 1.0 - 0.68 * step(2.0, q.x);
     float fill = (0.50 + 0.42 * lamp * outside + 0.12 * cell.y) * shape;
     float full = max(vOwn.r, max(vOwn.g, vOwn.b));
     vec3 own = vOwn.rgb * fill + full * 0.07 * lamp * lamp * outside * vOwn.a;

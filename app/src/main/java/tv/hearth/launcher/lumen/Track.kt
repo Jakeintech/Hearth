@@ -338,7 +338,7 @@ internal object Kit {
                 face = (on * v + V(0f, 0f, rise) - dir * v + V(0f, 0f, down)).unit()
                 dir = on
             }
-            tiles.add(Tile(V(x, y, z), rise, low, words.getOrNull(i), 0.92f * v * min(t, next), face, dir))
+            tiles.add(Tile(V(x, y, z), rise, low, words.getOrNull(i), 0.92f * v * min(2 * t, next), face, dir))
         }
         return null
     }
@@ -489,15 +489,15 @@ internal object Kit {
             o[2] = h.z + h.dz * (1 - cos(PI.toFloat() * f)) / 2
             val fast = max(0.5f, speed * speed - FALL * o[2] - DRAG * d * 1.15f)
             val sway = swing * PI.toFloat() * swings * cos(PI.toFloat() * swings * t) * min(1f, min(t, 1 - t) * swings * 2)
-            o[3] = -0.8f * atan(fast * (turn * 6 * t * (1 - t) + sway) / x / GRAVITY)
+            o[3] = -0.9f * atan(fast * (turn * 6 * t * (1 - t) + sway) / x / GRAVITY)
         }
         return Piece(
             "ride", false, listOf(way), degrees, borders = borders, stops = stops, notes = List(borders.size - 1) { notes.getOrNull(it) },
-            roofed = if (tunnel) roofs(way, borders) else emptySet(), parts = if (tunnel) emptyList() else table(way, borders, swings > 0),
+            roofed = if (tunnel) roofs(way, borders) else emptySet(), parts = if (tunnel) emptyList() else table(way, borders, swings > 0 || abs(degrees) > 250f),
         )
     }
 
-    /** Paddle wheels over some of the joints, which the marble sets turning. */
+    /** The band, along the way: a drum, a cymbal and chimes by turns on either side, and paddle wheels over the track, which the marble sets turning. */
     private fun table(way: Way, borders: List<Float>, weaving: Boolean): List<Part3> {
         val s = Span(way, false, borders)
         val b = s.borders
@@ -505,7 +505,21 @@ internal object Kit {
         for (z in 1 until s.zones) {
             val i = (b[z] / s.step).toInt().coerceIn(4, s.p.lastIndex - 4)
             val bend = (s.t[i + 4] - s.t[i - 4]).dot(s.l[i])
-            if (z % 3 == 2 && !weaving && abs(bend) < 0.25f) out.add(Part3(Part3.Kind.Wheel, s.p[i] + s.u[i] * 0.262f, s.t[i], s.l[i], s.u[i], z))
+            val flat = s.l[i].let { V(it.x, it.y, 0f).unit() }
+            val ahead = flat.cross(V(0f, 0f, 1f))
+            val level = V(0f, 0f, 1f)
+            if (weaving) {
+                // A slide: a tube of rings to shoot through.
+                out.add(Part3(Part3.Kind.Hoop, s.p[i] + s.u[i] * 0.055f, s.t[i], s.l[i], s.u[i], z))
+                continue
+            }
+            val side = if (bend > 0.02f) -1f else if (bend < -0.02f) 1f else if (z % 2 == 0) 1f else -1f
+            when (z % 4) {
+                1 -> out.add(Part3(Part3.Kind.Drum, s.p[i] + flat * (side * (WALL + 0.11f)) + level * 0.02f, ahead, flat, level, z))
+                2 -> if (abs(bend) < 0.25f) out.add(Part3(Part3.Kind.Wheel, s.p[i] + s.u[i] * 0.262f, s.t[i], s.l[i], s.u[i], z))
+                3 -> out.add(Part3(Part3.Kind.Cymbal, s.p[i] + flat * (side * (WALL + 0.15f)), ahead, flat, level, z))
+                else -> out.add(Part3(Part3.Kind.Chimes, s.p[i] + flat * (side * (WALL + 0.05f)) + level * 0.46f, ahead, flat, level, z))
+            }
         }
         return out
     }
@@ -842,26 +856,28 @@ internal class Body(piece: Piece) {
 
     private operator fun FloatArray.component6() = this[5]
 
-    /** A thick angled block, its face turned so that the marble goes off it the way it does. */
+    /** A drum, its skin turned so that the marble goes off it the way it does. */
     private fun block(tile: Tile, up: V, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>) {
         val a = (tile.on - up * tile.on.dot(up)).unit()
         val l = up.cross(a)
-        val x = 0.10f
-        val y = 0.13f
-        val z = 0.10f
-        fun face(n: V, p: V, q: V) {
+        val round = 20
+        // Out from the middle of the skin to its hoop, down the shell, and in again underneath: distance, height, and whether it is an edge.
+        val line = listOf(Triple(0.001f, 0f, false), Triple(0.115f, 0f, false), Triple(0.130f, 0f, true), Triple(0.130f, -0.012f, true), Triple(0.130f, -0.125f, false), Triple(0.130f, -0.140f, true), Triple(0.001f, -0.140f, false))
+        for (i in 0 until line.size - 1) {
+            val (r0, z0, e0) = line[i]
+            val (r1, z1, e1) = line[i + 1]
+            val d = sqrt((r1 - r0) * (r1 - r0) + (z1 - z0) * (z1 - z0))
             val base = v.size / FLOATS
-            for (k in 0..3) {
-                val s = if (k == 0 || k == 3) -1f else 1f
-                val r = if (k < 2) -1f else 1f
-                val c = V(n.x + p.x * s + q.x * r, n.y + p.y * s + q.y * r, n.z + p.z * s + q.z * r)
-                val w = tile.at + a * (c.x * x) + l * (c.y * y) + up * ((c.z - 1) * z / 2)
-                for (e in floatArrayOf(w.x, w.y, w.z, a.x, a.y, a.z, l.x, l.y, l.z, c.y * WALL, RIM + (c.z - 1) * 0.085f, n.x, n.y, n.z, zone, (c.x + 1) * x, (1 - c.x) * x)) v.add(e)
+            for (j in 0..round) {
+                val w = 2 * PI.toFloat() * j / round
+                val n = V(cos(w) * (z0 - z1) / d, sin(w) * (z0 - z1) / d, (r1 - r0) / d)
+                for ((r, z, e) in listOf(Triple(r0, z0, e0), Triple(r1, z1, e1))) {
+                    val p = tile.at + a * (r * cos(w)) + l * (r * sin(w)) + up * z
+                    for (q in floatArrayOf(p.x, p.y, p.z, a.x, a.y, a.z, l.x, l.y, l.z, if (e) WALL else 0.118f, if (e) RIM else 0f, n.x * 0.02f, n.y, n.z, zone, 9f, 9f)) v.add(q)
+                }
             }
-            for (k in intArrayOf(0, 1, 2, 0, 2, 3)) f.add((base + k).toShort())
+            for (j in 0 until round) { val b = base + j * 2; for (n in intArrayOf(b, b + 1, b + 2, b + 2, b + 1, b + 3)) f.add(n.toShort()) }
         }
-        val (ex, ey, ez) = Triple(V(1f, 0f, 0f), V(0f, 1f, 0f), V(0f, 0f, 1f))
-        face(ez, ex, ey); face(ez * -1f, ey, ex); face(ex, ey, ez); face(ex * -1f, ez, ey); face(ey, ez, ex); face(ey * -1f, ex, ez)
     }
 
     /** A bar across the way. Its edges are given the places in the section that the edges of a wall have, so that they shine alike. */

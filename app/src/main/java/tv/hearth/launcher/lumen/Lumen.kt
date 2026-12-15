@@ -131,6 +131,13 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private var flash = 0f
     private val claps = FloatArray(2)
     private var clapped = 0.0
+
+    /** When the last kick, clap and new note were. */
+    private var kickAt = -9f
+    private var clapAt = -9f
+    private var noteAt = -9f
+    private var lastBeat = -1L
+    private var lastNote = 0
     private val floor = Follow(2.2f)
     private val shift = Follow(0.6f)
     private var sideNow = 1f
@@ -201,11 +208,14 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 // One that goes with a leap belongs to the end of its ramp.
                 val zone = p.zone + if (q.zone < 0) p.piece.spans[0].zones - 1 else q.zone
                 val k = zone % Scene.RING
-                val age = if (zone < lastZone && litZone[k] == zone) time - litAt[k] else -1f
+                val passed = if (zone < lastZone && litZone[k] == zone) time - litAt[k] else -1f
+                // The band plays whether the marble is there or not: each to the sound that is its own.
+                val age = when (q.kind) { Part3.Kind.Drum -> time - kickAt; Part3.Kind.Cymbal -> time - clapAt; Part3.Kind.Chimes -> time - noteAt; else -> passed }
                 // Parts are always in the colour that comes after that of the track they stand by.
                 val c = colour(Math.floor((p.on.getOrElse(zone - p.zone) { 0f } + 0.01 - (if (claps[0] > claps[1]) 1 else 0)) / 4).toInt() + 1)
-                val much = if (age < 0) IDLE else 1f + 0.9f * exp(-age / 0.25f)
-                Scene.Standing(q.kind, FloatArray(16).also { q.place(p, age, it) }, floatArrayOf(c[0] * much, c[1] * much, c[2] * much, if (age < 0) 0f else 1f))
+                val band = q.kind == Part3.Kind.Drum || q.kind == Part3.Kind.Cymbal || q.kind == Part3.Kind.Chimes
+                val much = if (age < 0) IDLE else if (band) IDLE + 1.7f * exp(-age / (if (q.kind == Part3.Kind.Chimes) 0.45f else 0.22f)) else 1f + 0.9f * exp(-age / 0.25f)
+                Scene.Standing(q.kind, FloatArray(16).also { q.place(p, age, it) }, floatArrayOf(c[0] * much, c[1] * much, c[2] * much, if (much < 0.3f) 0f else 1f))
             }
         }
         for (i in 0 until 4) colour(i).copyInto(scene.palette, i * 3)
@@ -234,9 +244,15 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
             if (abs(b - Math.rint(b)) < 0.2) claps[Math.rint(b).toLong().mod(2L).toInt()] += clap.strength
             if (now - clap.at < 0.2) {
                 flash = 0.5f + 0.5f * clap.strength
+                clapAt = time
             }
         }
         flash *= exp(-dt / 0.13f)
+        // With nothing to hear, claps fall between the strong beats, as they mostly do.
+        val beat = Math.floor(hand.beat).toLong()
+        if (beat != lastBeat) { lastBeat = beat; kickAt = time; if (!pulse.live && beat % 2 == 1L) clapAt = time; if (!pulse.live) noteAt = time }
+        val tune = pulse.tune
+        if (tune != null && tune.sure > 0.3f && abs(tune.midi - lastNote) > 1) { lastNote = tune.midi; noteAt = time }
         return s.at
     }
 
@@ -653,18 +669,23 @@ private fun outlines(context: Context): (String) -> List<FloatArray> {
         do {
             val long = measure.length
             if (long < 1f) continue
-            // Walked in small steps, keeping only the points where the line has turned.
-            val step = 0.6f
-            val points = ArrayList<FloatArray>()
+            // Walked in small steps, keeping a point wherever the line has turned by some degrees since the last: many round a curve, two to a straight.
+            val step = 0.5f
             val n = max(8, (long / step).toInt())
-            for (i in 0 until n) { measure.getPosTan(long * i / n, at, null); points.add(floatArrayOf(at[0] / tall, -at[1] / tall)) }
+            val way = FloatArray(2)
             val kept = ArrayList<FloatArray>()
-            for ((i, p) in points.withIndex()) {
-                val a = kept.lastOrNull() ?: run { kept.add(p); null } ?: continue
-                val next = points[(i + 1) % n]
-                val bend = abs((p[0] - a[0]) * (next[1] - a[1]) - (p[1] - a[1]) * (next[0] - a[0]))
-                val far = kotlin.math.hypot(next[0] - a[0], next[1] - a[1])
-                if (bend > 0.0035f * far) kept.add(p)
+            var last = floatArrayOf(9f, 9f)
+            var before: FloatArray? = null
+            for (i in 0 until n) {
+                measure.getPosTan(long * i / n, at, way)
+                val p = floatArrayOf(at[0] / tall, -at[1] / tall)
+                if (last[0] * way[0] + last[1] * way[1] < 0.985f || last[0] > 2f) {
+                    // At a corner the point before it belongs as well, or the corner is cut off.
+                    if (before != null && last[0] * way[0] + last[1] * way[1] < 0.9f) kept.add(before)
+                    kept.add(p)
+                    last = way.copyOf()
+                }
+                before = p
             }
             if (kept.size >= 3) out.add(FloatArray(kept.size * 2) { kept[it / 2][it % 2] })
         } while (measure.nextContour())

@@ -56,7 +56,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 8 }
+    companion object { const val RING = 512; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 6 }
 }
 
 /**
@@ -113,6 +113,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         bloom = program("screen.vert", "bloom.frag")
         rod = program("rod.vert", "rod.frag")
         spark = program("spark.vert", "spark.frag")
+        beam = program("beam.vert", "beam.frag")
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
         corners = ids[0]
@@ -131,6 +132,15 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glBufferData(GL_ARRAY_BUFFER, rodData.capacity() * 4, null, GL_DYNAMIC_DRAW)
         var at = 0
         for ((i, n) in intArrayOf(3, 3, 2, 1).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, 36, at * 4); at += n }
+        glGenVertexArrays(1, ids, 0)
+        beamArray = ids[0]
+        glBindVertexArray(beamArray)
+        glGenBuffers(1, ids, 0)
+        beamBuffer = ids[0]
+        glBindBuffer(GL_ARRAY_BUFFER, beamBuffer)
+        glBufferData(GL_ARRAY_BUFFER, beamData.capacity() * 4, null, GL_DYNAMIC_DRAW)
+        at = 0
+        for ((i, n) in intArrayOf(3, 3, 2, 4).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, 48, at * 4); at += n }
         glGenVertexArrays(1, ids, 0)
         sparkArray = ids[0]
         glBindVertexArray(sparkArray)
@@ -162,7 +172,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         w = width
         h = height
-        behind = target(width * 2 / 5, height * 2 / 5)
+        behind = target(width / 5, height / 5)
         glareA = target(width / 6, height / 6)
         glareB = target(width / 6, height / 6)
     }
@@ -210,10 +220,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform3f(place(room, "uFoot"), s.eye.x.mod(grid), s.eye.y.mod(grid), s.eye.z - s.floor)
         glUniform2f(place(room, "uMiddle"), s.middle.x - s.eye.x, s.middle.y - s.eye.y)
         light(room)
-        for (i in 0 until Scene.BEAMS) { beams[i * 4] = s.beams[i * 4] - s.eye.x; beams[i * 4 + 1] = s.beams[i * 4 + 1] - s.eye.y; beams[i * 4 + 2] = s.beams[i * 4 + 2]; beams[i * 4 + 3] = s.beams[i * 4 + 3] }
-        glUniform4fv(place(room, "uBeam"), Scene.BEAMS, beams, 0)
-        glUniform3fv(place(room, "uBeamLight"), Scene.BEAMS, s.beamLight, 0)
-        glUniform3f(place(room, "uRing"), s.ring[0], s.ring[1], s.ring[2])
         glBindVertexArray(corners)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
@@ -250,10 +256,12 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glUniform1i(place(copy, "uFrom"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
+        lines(all)
+        glDisable(GL_BLEND)
         glEnable(GL_DEPTH_TEST)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         // Nearest first, so that nothing hidden is worked out.
-        if (!skip(3)) acrylic(all, reach = 9f, SOLID)
+        if (!skip(3)) acrylic(all, reach = 6.5f, SOLID)
         if (!skip(4)) parts(false)
         marble(all)
         glDisable(GL_BLEND)
@@ -291,7 +299,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     }
 
     private val lamps = FloatArray(Scene.LAMPS * 3)
-    private val beams = FloatArray(Scene.BEAMS * 4)
 
     private fun light(program: Int) {
         glUniform3fv(place(program, "uLamp"), Scene.LAMPS, lamps, 0)
@@ -343,6 +350,50 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private var sortedFor: List<Placed>? = null
     private var sortedEye: V? = null
 
+    private var beam = 0
+    private var beamArray = 0
+    private var beamBuffer = 0
+    private val beamData = floats((Scene.BEAMS + RINGS * AROUND) * 6 * 12)
+
+    /** The lasers, and the rings round the wall, behind everything. */
+    private fun lines(view: FloatArray) {
+        val s = scene
+        beamData.clear()
+        var n = 0
+        fun line(a: V, b: V, r: Float, g: Float, l: Float, wide: Float) {
+            for (c in ROD) beamData.put(a.x).put(a.y).put(a.z).put(b.x).put(b.y).put(b.z).put(c[0]).put(c[1]).put(r).put(g).put(l).put(wide)
+            n += 6
+        }
+        for (i in 0 until Scene.BEAMS) {
+            val foot = V(s.beams[i * 4], s.beams[i * 4 + 1], s.floor) - s.eye
+            val way = V(s.beams[i * 4 + 2], s.beams[i * 4 + 3], 1f)
+            line(foot, foot + way * 7f, s.beamLight[i * 3], s.beamLight[i * 3 + 1], s.beamLight[i * 3 + 2], 0.075f)
+        }
+        if (s.ring[0] + s.ring[1] + s.ring[2] > 0.02f) {
+            val mid = V(s.middle.x - s.eye.x, s.middle.y - s.eye.y, 0f)
+            val first = kotlin.math.ceil((s.eye.z - 1.1f) / 0.84f) * 0.84f
+            for (k in 0 until RINGS) {
+                val z = first + k * 0.84f - s.eye.z
+                var a = mid + V(2.65f, 0f, z)
+                for (i in 1..AROUND) {
+                    val w = 2 * Math.PI.toFloat() * i / AROUND
+                    val b = mid + V(2.65f * kotlin.math.cos(w), 2.65f * kotlin.math.sin(w), z)
+                    line(a, b, s.ring[0], s.ring[1], s.ring[2], 0.040f)
+                    a = b
+                }
+            }
+        }
+        beamData.flip()
+        glBindBuffer(GL_ARRAY_BUFFER, beamBuffer)
+        glBufferSubData(GL_ARRAY_BUFFER, 0, n * 48, beamData)
+        glUseProgram(beam)
+        glUniformMatrix4fv(place(beam, "uView"), 1, false, view, 0)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glBindVertexArray(beamArray)
+        glDrawArrays(GL_TRIANGLES, 0, n)
+    }
+
     private var spark = 0
     private var sparkArray = 0
     private var sparkBuffer = 0
@@ -375,9 +426,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         glDisable(GL_BLEND)
         val eye = scene.eye
         for (p in scene.parts) {
-            if (lit && p.light[3] < 0.5f) continue
+            val far = V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length
+            if (far > 4f || lit && (p.light[3] < 0.5f || far > 2.5f)) continue
             // Riding along, nothing is to slap the lens.
-            if (V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Wheel) 0.60f else 0.32f)) continue
+            if (far < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Wheel) 0.60f else 0.32f)) continue
             val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
             p.place.copyInto(model)
             model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z
@@ -508,6 +560,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         val names = when (vertex) {
             "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone", "aEnd")
             "spark.vert" -> listOf("aAt", "aLight")
+            "beam.vert" -> listOf("aFrom", "aTo", "aCorner", "aLight")
             "rod.vert" -> listOf("aFoot", "aHead", "aCorner", "aZone")
             else -> listOf("aCorner")
         }
@@ -523,6 +576,8 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
         /** The ones that shine, for the glow. */
         const val LIT_ONES = 0
         const val SOLID = 1
+        const val RINGS = 3
+        const val AROUND = 40
         val LIT = setOf("body.frag", "marble.frag", "rod.frag", "room.frag")
         val ROD = arrayOf(floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(-1f, 1f), floatArrayOf(1f, 0f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }

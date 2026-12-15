@@ -21,6 +21,12 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
         Flipper,
         /** A ring to fly through. */
         Hoop,
+        /** A bass drum on its side by the track, that beats with the kick. */
+        Drum,
+        /** A cymbal on a stand, for the claps and snares. */
+        Cymbal,
+        /** Tubes hung in a frame, for the tune. */
+        Chimes,
     }
 
     /** Puts it in the world for a piece standing at [p], [age] seconds after it was struck, or before that if negative; as columns into [o]. */
@@ -31,6 +37,14 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
         var wide = 1f
         var tall = 1f
         if (age >= 0) when (kind) {
+            Kind.Drum -> { val k = exp(-age / 0.10f); wide = 1 + 0.16f * k; tall = wide }
+            Kind.Cymbal, Kind.Chimes -> {
+                // It rocks from side to side, and comes to rest.
+                val turn = if (kind == Kind.Cymbal) 0.16f * exp(-age / 0.35f) * sin(age * 24f) else 0.30f * exp(-age / 0.55f) * sin(age * 13f)
+                val c = cos(turn)
+                val s = sin(turn)
+                return write(p, a, l * c + u * s, u * c - l * s, o)
+            }
             Kind.Bumper -> { val k = exp(-age / 0.09f); wide = 1 + 0.30f * k; tall = 1 - 0.18f * k }
             Kind.Hoop -> wide = 1 + 0.16f * exp(-age / 0.20f)
             Kind.Wheel, Kind.Flipper -> {
@@ -42,9 +56,12 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
                 a = b
             }
         }
-        val at = p.place(at)
         val flat = if (kind == Kind.Hoop) 1f else wide
-        for ((i, v) in arrayOf(a * flat, l * wide, u * (if (kind == Kind.Hoop) wide else tall), at).withIndex()) { o[i * 4] = v.x; o[i * 4 + 1] = v.y; o[i * 4 + 2] = v.z; o[i * 4 + 3] = if (i == 3) 1f else 0f }
+        write(p, a * flat, l * wide, u * (if (kind == Kind.Hoop) wide else tall), o)
+    }
+
+    private fun write(p: Placed, a: V, l: V, u: V, o: FloatArray) {
+        for ((i, v) in arrayOf(a, l, u, p.place(at)).withIndex()) { o[i * 4] = v.x; o[i * 4 + 1] = v.y; o[i * 4 + 2] = v.z; o[i * 4 + 3] = if (i == 3) 1f else 0f }
     }
 
     companion object {
@@ -110,6 +127,24 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
                             for (n in if (face > 0) intArrayOf(0, 2, 1, 0, 3, 2) else intArrayOf(0, 1, 2, 0, 2, 3)) f.add((at + n).toShort())
                         }
                     }
+                }
+                Kind.Cymbal -> {
+                    lathe(listOf(Triple(0.009f, -0.12f, false), Triple(0.009f, 0.27f, false)), 6)
+                    lathe(listOf(Triple(0.002f, 0.262f, false), Triple(0.135f, 0.268f, true), Triple(0.135f, 0.274f, true), Triple(0.040f, 0.288f, false), Triple(0.030f, 0.302f, false), Triple(0.001f, 0.306f, false)), 20)
+                }
+                Kind.Drum -> {
+                    lathe(listOf(Triple(0.001f, -0.075f, false), Triple(0.128f, -0.075f, false), Triple(0.140f, -0.075f, true), Triple(0.140f, 0.075f, true), Triple(0.128f, 0.075f, false), Triple(0.001f, 0.075f, false)), 20)
+                    // Laid on its side, the skins to left and right.
+                    for (q in v.indices step Body.FLOATS) {
+                        val (y, z) = v[q + 1] to v[q + 2]
+                        v[q + 1] = z; v[q + 2] = -y
+                        val (n, m) = v[q + 12] to v[q + 13]
+                        v[q + 12] = m; v[q + 13] = -n
+                    }
+                }
+                Kind.Chimes -> {
+                    box(-0.17f, 0.17f, 0.012f, -0.010f, 0.010f)
+                    for (i in 0 until 6) { val x = -0.14f + 0.056f * i; box(x - 0.014f, x + 0.014f, 0.014f, -0.13f - 0.026f * i, -0.022f) }
                 }
                 Kind.Flipper -> box(-0.20f, 0.012f, 0.055f, -0.030f, 0f)
                 Kind.Hoop -> {

@@ -4,9 +4,6 @@ in vec2 vUv;
 uniform mat4 uBack;         // from the screen to a direction in the world
 uniform vec3 uFoot;         // the eye over the grid of the floor: where in it, and how high over it
 uniform vec2 uMiddle;       // the middle of the room, from the eye
-uniform vec4 uBeam[6];      // beams of light: where each stands, from the eye, and how far it leans for every metre up
-uniform vec3 uBeamLight[6];
-uniform vec3 uRing;         // the light of the rings round the wall
 out vec4 color;
 
 const float CELL = 0.34, HIGH = 0.12, WALL = 2.7;
@@ -43,7 +40,7 @@ void main() {
             vec2 per = CELL / max(abs(d.xy), vec2(1e-4));
             vec2 next = s + (dir * (c - at) + max(dir, 0.0)) * per;
             vec3 face = vec3(0.0, 0.0, 1.0);
-            for (int i = 0; i < 14; i++) {
+            for (int i = 0; i < 9; i++) {
                 float h = height(c);
                 float z = uFoot.z + d.z * s;
                 if (z <= h && i > 0) break;                                    // into the side of a block
@@ -68,18 +65,6 @@ void main() {
         float along = max(dot(to, r), 0.0);
         vec3 off = to - r * along;
         sum += uGlow[i] * (0.0065 * seam * lean / q + gloss * 0.006 / (dot(off, off) * 6.0 + 0.02 + 0.05 * along * along));
-    }
-    if (gloss == 0.0) { float e = min(edge, 1.0 - edge) * 0.42; sum += uRing * (0.00020 / (e * e + 0.00022)) * step(0.5, fract(floor(course + 0.5) * 0.5 + 0.1)); }
-    // The beams, seen in the air wherever the line of sight passes near one.
-    for (int i = 0; i < 6; i++) {
-        vec3 b = normalize(vec3(uBeam[i].zw, 1.0));
-        vec3 o = vec3(uBeam[i].xy, -uFoot.z);
-        vec3 c = cross(d, b);
-        float q = dot(c, c) + 1e-4;
-        float near = dot(o, c);
-        float at = dot(cross(o, b), c) / q;      // how far along the sight
-        float off = near * near / q;
-        sum += uBeamLight[i] * step(0.1, at) * (0.00010 / (off + 0.00006) + 0.0003 / (off + 0.004)) * 0.60;
     }
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     color = vec4(shown(sum) + (grain - 0.5) / 160.0, 1.0);
