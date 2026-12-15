@@ -116,6 +116,10 @@ private data class SessionControls(private val context: Context, private val con
 
     override fun skipTo(id: Long) = controller.transportControls.skipToQueueItem(id)
 
+    override fun seekTo(positionMillis: Long) = controller.transportControls.seekTo(positionMillis)
+
+    override val canSeek: Boolean get() = (controller.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L
+
     /**
      * Opens the app the way its tile does. A session's own "open" link is tried last: apps such as
      * Spotify give one that reports success and shows nothing on a TV.

@@ -222,7 +222,10 @@ class HomeNavigationTest {
         override fun previous() { calls += "previous" }
         override fun open() { calls += "open" }
         override fun skipTo(id: Long) { calls += "skipTo$id" }
+        override fun seekTo(positionMillis: Long) { calls += "seekTo$positionMillis" }
+        override val canSeek: Boolean get() = seekable
     }
+    private var seekable = false
 
     private fun play(packageName: String = "p", upNext: List<tv.hearth.launcher.now.QueueEntry> = emptyList()) = rule.runOnIdle {
         model.showNow(tv.hearth.launcher.now.NowPlaying(packageName, "A song", "A band", null, null, true, 0, 0, 1f, 60_000, controls, upNext = upNext))
@@ -335,6 +338,19 @@ class HomeNavigationTest {
         await { rule.onNodeWithText("Sing") }
         back()
         rule.onNodeWithText("Sing").assertDoesNotExist()
+    }
+
+    @Test fun player_rightJumpsFifteenSeconds_andTwoQuickPressesSkipTheSong() {
+        seekable = true
+        play()
+        await { rule.onNodeWithContentDescription("Now playing: A song") }
+        press(listOf(Key.DirectionUp, Key.DirectionUp))
+        await { rule.onNodeWithText("Backgrounds") }
+        press(listOf(Key.DirectionDown, Key.DirectionRight))
+        assertEquals(true, calls.single().startsWith("seekTo"))
+        calls.clear()
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
+        assertEquals(listOf("next"), calls.filter { it == "next" })
     }
 
     @Test fun onThePlayingApp_upGoesStraightToThePlayer() {

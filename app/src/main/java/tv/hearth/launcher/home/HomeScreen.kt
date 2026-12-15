@@ -1,5 +1,8 @@
 package tv.hearth.launcher.home
 
+import tv.hearth.launcher.now.arrowSkip
+import androidx.compose.runtime.mutableLongStateOf
+import android.os.SystemClock
 import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.now.NowPill
 import tv.hearth.launcher.now.NowPopup
@@ -248,6 +251,17 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     }
     var tab by remember { mutableStateOf(PlayerTab.NowPlaying) }
     var onTabs by remember { mutableStateOf(false) }
+    // As on Apple TV, the controls leave after a few idle seconds of playing and any key brings them back.
+    var wake by remember { mutableLongStateOf(0L) }
+    var controlsShown by remember { mutableStateOf(true) }
+    LaunchedEffect(wake, player, playing?.playing) {
+        controlsShown = true
+        if (player && playing?.playing == true) {
+            delay(IDLE_MILLIS)
+            controlsShown = false
+        }
+    }
+    val lastSkip = remember { longArrayOf(0L, 0L) }
     var queueIndex by remember { mutableIntStateOf(0) }
     val tabs = tabsFor(playing?.upNext?.isNotEmpty() == true)
     // A tab whose content went (the song changed, the queue emptied) gives way to the song.
@@ -310,6 +324,10 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
         fun focusTile() = runCatching { requesters[state.focused]?.requestFocus() }
         fun focusTop() = runCatching { if (playing != null) nowOpen = true else clock.requestFocus() }
         if (player) {
+            val hidden = !controlsShown
+            wake = SystemClock.uptimeMillis()
+            // With the controls gone, Up and Down only bring them back.
+            if (hidden && (dir == Dir.Up || dir == Dir.Down)) return
             val styles = PlayerStyle.entries
             fun style(by: Int) = model.choosePlayerStyle(styles[(styles.indexOf(model.playerStyle) + by).coerceIn(0, styles.lastIndex)])
             if (onTabs) {
@@ -327,8 +345,15 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                         tab == PlayerTab.Backgrounds -> model.chooseIntensity((model.visualIntensity + 1) % 5)
                         tab == PlayerTab.Lyrics -> model.chooseLyrics(!model.showsLyrics)
                     }
-                    Dir.Left -> if (tab == PlayerTab.Backgrounds) style(-1) else playing?.controls?.previous()
-                    Dir.Right -> if (tab == PlayerTab.Backgrounds) style(1) else playing?.controls?.next()
+                    Dir.Left, Dir.Right -> if (tab == PlayerTab.Backgrounds) style(if (dir == Dir.Left) -1 else 1) else playing?.let { song ->
+                        val now = SystemClock.uptimeMillis()
+                        val forward = dir == Dir.Right
+                        // Two presses of the same arrow within half a second: the next (or previous) song.
+                        val double = lastSkip[0] == (if (forward) 1L else 2L) && now - lastSkip[1] < DOUBLE_TAP_MILLIS
+                        lastSkip[0] = if (double) 0L else if (forward) 1L else 2L
+                        lastSkip[1] = now
+                        arrowSkip(song, forward, double, SystemClock.elapsedRealtime())
+                    }
                 }
             }
             return
@@ -471,6 +496,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                 playing, model.entry(playing.packageName)?.label ?: playing.packageName, playerRequester,
                 model.playerStyle,
                 onSelect = {
+                    wake = SystemClock.uptimeMillis()
                     when {
                         onTabs -> onTabs = false
                         tab == PlayerTab.Backgrounds -> tab = PlayerTab.NowPlaying
@@ -480,6 +506,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                     }
                 },
                 lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity, lyricsOn = model.showsLyrics,
+                controls = controlsShown,
             )
         }
     }
@@ -525,6 +552,8 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
 }
 
 private const val REST_MILLIS = 400L
+private const val IDLE_MILLIS = 5_000L
+private const val DOUBLE_TAP_MILLIS = 500L
 private val GridGround = Color(0xFF17171A)
 private val GridShelf = Color(0xFF454549)
 

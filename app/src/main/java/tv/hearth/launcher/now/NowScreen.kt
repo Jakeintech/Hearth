@@ -105,7 +105,11 @@ fun NowScreen(
     intensity: Int = 2,
     /** Whether lyrics are switched on; the Lyrics tab says so and offers the switch. */
     lyricsOn: Boolean = false,
+    /** False after a few idle seconds of playing: the controls fade and only the picture and the words remain. */
+    controls: Boolean = true,
 ) {
+    val chrome by androidx.compose.animation.core.animateFloatAsState(if (controls) 1f else 0f, androidx.compose.animation.core.tween(450), label = "chrome")
+    val fade = Modifier.graphicsLayer { alpha = chrome }
     val tabs = tabsFor(now.upNext.isNotEmpty())
     val context = LocalContext.current
     val art = rememberNowArt(now, 800)
@@ -127,14 +131,14 @@ fun NowScreen(
             lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) })
         when (tab) {
             PlayerTab.Backgrounds -> {
-                Tile(colours, 28.dp, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
+                Tile(colours, 28.dp, fade.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
                     Compact(now, art, seed, colours, pulse)
                 }
-                Tile(colours, 20.dp, Modifier.align(Alignment.BottomStart).padding(start = 40.dp, end = 40.dp, bottom = 168.dp)) {
+                Tile(colours, 20.dp, fade.align(Alignment.BottomStart).padding(start = 40.dp, end = 40.dp, bottom = 168.dp)) {
                     Rail(now, colours, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp))
                 }
-                Strip(style, art, photo, seed, now.playing, colours, Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 22.dp))
-                IntensityDots(intensity, colours, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 128.dp))
+                Strip(style, art, photo, seed, now.playing, colours, fade.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 22.dp))
+                IntensityDots(intensity, colours, fade.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 128.dp))
             }
             PlayerTab.Lyrics -> {
                 when {
@@ -142,19 +146,19 @@ fun NowScreen(
                     !lyricsOn -> LyricsNote(now, art, stringResource(R.string.now_lyrics_off_title), stringResource(R.string.now_lyrics_off_body))
                     else -> LyricsNote(now, art, stringResource(R.string.now_lyrics_none_title), stringResource(R.string.now_lyrics_none_body))
                 }
-                LyricsSwitch(lyricsOn, colours, Modifier.align(Alignment.TopEnd).padding(top = 78.dp, end = 48.dp))
-                Transport(now, colours, Modifier.align(Alignment.BottomCenter))
+                LyricsSwitch(lyricsOn, colours, fade.align(Alignment.TopEnd).padding(top = 78.dp, end = 48.dp))
+                Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
             PlayerTab.UpNext -> {
                 UpNextPage(now, art, queueIndex.coerceIn(0, (now.upNext.size - 1).coerceAtLeast(0)), onTabs, colours)
-                Transport(now, colours, Modifier.align(Alignment.BottomCenter))
+                Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
             PlayerTab.NowPlaying -> {
                 if (style == PlayerStyle.Marble) MarbleInfo(now, appName, art) else InfoPage(now, appName, art, seed, colours, pulse)
-                Transport(now, colours, Modifier.align(Alignment.BottomCenter))
+                Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
         }
-        TabBar(tabs, tab, onTabs, colours, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+        TabBar(tabs, tab, onTabs, colours, fade.align(Alignment.TopCenter).padding(top = 16.dp))
     }
 }
 

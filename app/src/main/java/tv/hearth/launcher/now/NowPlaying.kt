@@ -11,6 +11,35 @@ interface Controls {
 
     /** Plays the queue entry [id]. */
     fun skipTo(id: Long) {}
+
+    /** Jumps to [positionMillis] in the song. */
+    fun seekTo(positionMillis: Long) {}
+
+    /** Whether the app lets the remote jump within a song; if not, the arrows skip songs. */
+    val canSeek: Boolean get() = false
+}
+
+/** How far a single press of Left or Right jumps within a song. */
+const val SKIP_MILLIS = 15_000L
+
+/**
+ * What Left or Right does on the player, as on Apple TV: one press jumps 15 seconds, or goes to the next song when
+ * fewer than 15 seconds are left (back: to the start of the song, or the one before, when fewer than 15 seconds
+ * have played). A second press straight after the first goes to the next (or previous) song.
+ */
+fun arrowSkip(now: NowPlaying, forward: Boolean, doubleTap: Boolean, clockMillis: Long) {
+    val controls = now.controls
+    if (doubleTap || !controls.canSeek) {
+        if (forward) controls.next() else controls.previous()
+        return
+    }
+    val at = positionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, clockMillis)
+    val length = now.durationMillis
+    if (forward) {
+        if (length != null && length - at > SKIP_MILLIS) controls.seekTo(at + SKIP_MILLIS) else controls.next()
+    } else {
+        if (at > SKIP_MILLIS) controls.seekTo(at - SKIP_MILLIS) else controls.previous()
+    }
 }
 
 /** One song in the app's queue. */
