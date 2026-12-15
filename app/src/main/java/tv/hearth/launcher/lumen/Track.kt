@@ -1,7 +1,9 @@
 package tv.hearth.launcher.lumen
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -73,7 +75,7 @@ private val receiver: Way = { t, o ->
 }
 
 /** One solid piece of track: the middle of its groove every few centimetres, and the frame that stands on it. */
-internal class Span(way: Way, mirror: Boolean) {
+internal class Span(way: Way, mirror: Boolean, borders: List<Float>? = null) {
     val step: Float
     val length: Float
     val p: Array<V>
@@ -81,6 +83,17 @@ internal class Span(way: Way, mirror: Boolean) {
     val l: Array<V>
     val u: Array<V>
     val zones: Int
+
+    /** Where each block of it begins and ends, for a piece that is made of one block to a note; otherwise it is all one block. */
+    val borders: FloatArray?
+
+    /** The light zone, counted in fractions from the start of the span, at [s] along it. */
+    fun zone(s: Float): Float {
+        val b = borders ?: return s / length * zones
+        var i = 0
+        while (i < zones - 1 && b[i + 1] <= s) i++
+        return i + ((s - b[i]) / (b[i + 1] - b[i])).coerceIn(0f, 1f)
+    }
 
     init {
         val o = FloatArray(4)
@@ -91,7 +104,8 @@ internal class Span(way: Way, mirror: Boolean) {
         var last = at(0f)
         for (i in 1..n) { val q = at(i.toFloat() / n); arc[i] = arc[i - 1] + (q - last).length; last = q }
         length = arc[n]
-        zones = max(1, Math.round(length / ZONE_LENGTH))
+        zones = borders?.let { it.size - 1 } ?: max(1, Math.round(length / ZONE_LENGTH))
+        this.borders = borders?.let { b -> FloatArray(b.size) { length * b[it] / b.last() } }
         val count = max(12, (length / 0.012f).toInt())
         step = length / count
         val where = FloatArray(count + 1)
@@ -123,8 +137,22 @@ internal class Tile(val at: V, val up: Float, val low: Float)
  * A kind of piece. Mirrored pieces turn the other way. Between two spans there may be [tiles]; [air] is the line the marble
  * takes through a gap, for pieces made to measure, so that nothing is built across it.
  */
-internal class Piece(val name: String, val mirrored: Boolean, ways: List<Way>, degrees: Float, val tiles: List<Tile> = emptyList(), air: List<V> = emptyList()) {
-    val spans = ways.map { Span(it, mirrored) }
+internal class Piece(
+    val name: String, val mirrored: Boolean, ways: List<Way>, degrees: Float, val tiles: List<Tile> = emptyList(), air: List<V> = emptyList(),
+    borders: List<Float>? = null, stops: List<Float> = emptyList(),
+    /** The note each block was made for, where that was known. */
+    val notes: List<Int?> = emptyList(),
+) {
+    val spans = ways.map { Span(it, mirrored, borders) }
+
+    /** Places along it, crests and hollows, that the marble is to come to on a beat. */
+    val stops = stops.map { it * spans[0].length / (borders?.last() ?: 1f) }
+
+    /** Made to measure for one moment of one song, rather than out of the kit. */
+    val custom get() = name == "leap" || name == "tiles" || name == "ride"
+
+    /** Its triangles, worked out ahead by whoever lays the track, and let go once they are on the graphics chip. */
+    @Volatile var body: Body? = null
     val turn = Math.toRadians((if (mirrored) -degrees else degrees).toDouble()).toFloat()
     val end: V = spans.last().p.last()
     val zones = spans.sumOf { it.zones } + tiles.size
@@ -226,6 +254,100 @@ internal object Kit {
         return null
     }
 
+    /** Half a hill: up or down by about [size] metres in [beats]. */
+    class Wave(val beats: Int, val up: Boolean, val size: Float)
+
+    /** The speed a rolling ball has to its credit, squared, for every metre of height: two g, less the share that goes into its spin. */
+    const val FALL = 2 * 9.81f * 5 / 7
+    private const val DRAG = 2 * 9.81f * 5 / 7 * 0.065f
+
+    private class Half(val x: Float, val z: Float, val dx: Float, val dz: Float)
+    private class Passed(val time: Float, val speed: Float, val arc: Float, val cuts: List<Float>)
+
+    /** How a marble at [v] gets over half a hill: a stretch of cosine [dx] long and [dz] high. [cut] is the time between two notes. */
+    private fun pass(v: Float, dx: Float, dz: Float, cut: Float): Passed? {
+        var time = 0f
+        var arc = 0f
+        var last = 0f
+        val cuts = ArrayList<Float>()
+        val n = 64
+        for (i in 1..n) {
+            val z = dz * (1 - cos(PI.toFloat() * i / n)) / 2
+            val ds = sqrt(dx * dx / (n * n) + (z - last) * (z - last))
+            val w = v * v - FALL * (z + last) / 2 - DRAG * (arc + ds / 2)
+            if (w < 0.36f) return null
+            val dt = ds / sqrt(w)
+            if (cut * (cuts.size + 1) <= time + dt) cuts.add(arc + ds * (cut * (cuts.size + 1) - time) / dt)
+            time += dt
+            arc += ds
+            last = z
+        }
+        return Passed(time, sqrt(max(0.3f, v * v - FALL * dz - DRAG * arc)), arc, cuts)
+    }
+
+    /** The length that gives half a hill the right time, or null if it would be too steep, or throw the marble off its crest. */
+    private fun fit(v: Float, dz: Float, time: Float, cut: Float): Pair<Float, Passed>? {
+        var short = 0.02f
+        var long = 4f * time
+        repeat(24) { val m = (short + long) / 2; val p = pass(v, m, dz, cut); if (p == null || p.time > time) long = m else short = m }
+        val p = pass(v, short, dz, cut) ?: return null
+        if (abs(p.time - time) > 0.03f * time) return null
+        val bend = 4.93f * abs(dz) / (short * short)
+        val top = if (dz > 0) p.speed else v
+        if (PI.toFloat() / 2 * abs(dz) / short > STEEPEST || top * top * bend > 0.80f * GRAVITY || bend > 8f) return null
+        return short to p
+    }
+
+    /**
+     * Hills to ride to the song, for a marble that comes at [speed]: every crest and every hollow is reached on a beat ([beat] seconds
+     * of the marble's time), as high as its note is high. It is one block to a note, [cut] beats long, and curves by [degrees] in all. The last
+     * wave is as high or low as leaves the marble at [last]. Nothing but the marble's own speed takes it up. Null if it cannot be done.
+     */
+    fun ride(speed: Float, beat: Float, waves: List<Wave>, degrees: Float, last: Float, cut: Float, notes: List<Int?> = emptyList()): Piece? {
+        var v = speed
+        var x = 0f
+        var z = 0f
+        var arc = 0f
+        val halves = ArrayList<Half>()
+        val stops = ArrayList<Float>()
+        val borders = arrayListOf(0f)
+        for ((i, w) in waves.withIndex()) {
+            val time = w.beats * beat
+            var dz = if (i == waves.lastIndex) (v * v - last * last) / FALL - 0.065f * (v + last) / 2 * time
+                else if (w.up) min(w.size, (v * v - 0.72f) / FALL - 0.065f * 1.5f * time) else -w.size
+            if (w.up && i < waves.lastIndex && dz < 0.015f) return null
+            var fits: Pair<Float, Passed>? = null
+            for (k in 0..14) { fits = fit(v, dz, time, cut * beat); if (fits != null) break; dz *= 0.86f }
+            val (dx, p) = fits ?: return null
+            halves.add(Half(x, z, dx, dz))
+            // The last cut of a wave is its end.
+            for (c in p.cuts) if (c < p.arc - 0.03f) borders.add(arc + c)
+            x += dx; z += dz; arc += p.arc; v = p.speed
+            borders.add(arc)
+            if (i < waves.lastIndex) stops.add(arc)
+        }
+        val n = 900
+        val turn = Math.toRadians(degrees.toDouble()).toFloat()
+        val px = FloatArray(n + 1)
+        val py = FloatArray(n + 1)
+        for (i in 1..n) { val a = turn * ease((i - 0.5f) / n); px[i] = px[i - 1] + x / n * cos(a); py[i] = py[i - 1] + x / n * sin(a) }
+        val way: Way = { t, o ->
+            val k = (t * n).coerceIn(0f, n - 1e-2f)
+            val j = k.toInt()
+            o[0] = px[j] + (px[j + 1] - px[j]) * (k - j)
+            o[1] = py[j] + (py[j + 1] - py[j]) * (k - j)
+            val d = t * x
+            val h = halves.last { it.x <= d + 1e-6f }
+            val f = ((d - h.x) / h.dx).coerceIn(0f, 1f)
+            o[2] = h.z + h.dz * (1 - cos(PI.toFloat() * f)) / 2
+            val fast = max(0.5f, speed * speed - FALL * o[2] - DRAG * d * 1.15f)
+            o[3] = -0.8f * atan(fast * turn * 6 * t * (1 - t) / x / GRAVITY)
+        }
+        return Piece("ride", false, listOf(way), degrees, borders = borders, stops = stops, notes = List(borders.size - 1) { notes.getOrNull(it) })
+    }
+
+    private const val STEEPEST = 1.5f
+
     /** A run-up by itself. */
     fun ramp(length: Float): (Float, FloatArray) -> Unit = straight(length, RAMP_DROP)
 
@@ -272,8 +394,12 @@ internal class Body(piece: Piece) {
         var zone = 0
         for (s in piece.spans) {
             val bevel = 0.0016f
-            val k = max(5, (s.length / 0.022f).toInt())
-            val at = listOf(0f, bevel) + (1 until k).map { bevel + (s.length - 2 * bevel) * it / k } + listOf(s.length - bevel, s.length)
+            val blocks = s.borders?.let { b -> (0 until b.size - 1).map { (b[it] + if (it > 0) GAP else 0f) to (b[it + 1] - if (it < b.size - 2) GAP else 0f) } } ?: listOf(0f to s.length)
+            for ((index, block) in blocks.withIndex()) {
+            val (begin, stop) = block
+            val long = stop - begin
+            val k = max(4, (long / 0.022f).toInt())
+            val at = (listOf(0f, bevel) + (1 until k).map { bevel + (long - 2 * bevel) * it / k } + listOf(long - bevel, long)).map { begin + it }
             val base = v.size / FLOATS
             at.forEachIndexed { i, a ->
                 val x = (a / s.step).coerceIn(0f, s.p.lastIndex - 1e-3f)
@@ -288,13 +414,14 @@ internal class Body(piece: Piece) {
                     val y = c[0] - if (tilt != 0f) c[2] * bevel else 0f
                     val z = c[1] - if (tilt != 0f) c[3] * bevel else 0f
                     val w = p + l * y + u * z
-                    for (n in floatArrayOf(w.x, w.y, w.z, t.x, t.y, t.z, l.x, l.y, l.z, y, z, tilt, c[2], c[3], zone + a / s.length * s.zones)) v.add(n)
+                    for (n in floatArrayOf(w.x, w.y, w.z, t.x, t.y, t.z, l.x, l.y, l.z, y, z, tilt, c[2], c[3], zone + if (s.borders != null) index + 0.5f else a / s.length * s.zones)) v.add(n)
                 }
             }
             for (i in 0 until at.lastIndex) for (j in 0 until m) {
                 val a = base + i * m + j
                 val b = base + i * m + (j + 1) % m
                 for (n in intArrayOf(a, b, a + m, b, b + m, a + m)) f.add(n.toShort())
+            }
             }
             zone += s.zones
             // The tiles lie between the first span and the second.
@@ -329,5 +456,9 @@ internal class Body(piece: Piece) {
         face(V(0f, -1f, 0f), V(1f, 0f, 0f), V(0f, 0f, 1f))
     }
 
-    companion object { const val FLOATS = 15 }
+    companion object {
+        const val FLOATS = 15
+        /** Half the gap between two blocks. */
+        private const val GAP = 0.0022f
+    }
 }

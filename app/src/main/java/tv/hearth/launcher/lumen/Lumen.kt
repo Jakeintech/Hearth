@@ -106,7 +106,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private val headTo = Follow(0.32f)
     private val side = Follow(0.9f)
     private val far = Follow(0.8f)
-    private val height = Follow(0.22f)
+    private val height = Follow(0.40f)
     private val aside = Follow(0.7f)
     private val floor = Follow(2.2f)
     private val shift = Follow(0.6f)
@@ -127,7 +127,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val ms = hand.period * 1000
         val cues = Director(moments, known).cues(hand.beat, at, ms)
         // Close to a moment that is known to be big, the run builds for it whatever is sounding now.
-        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues)
+        ask = Run.Ask(feel.energy, feel.part == Part.Quiet, feel.part == Part.Chorus, hand.period.toFloat(), cues, guess(hand.beat, at, ms))
         val tune = pulse.tune
         if (playing && at >= 0) score?.write(at, tune?.takeIf { it.sure > 0.35f }?.midi, tune?.strength ?: 0f, pulse.fullness)
         if (!ready) return
@@ -162,6 +162,17 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         scene.ballZone = s.zone
         scene.pieces = pieces
         scene.dim = if (calm) 0.62f else 0f
+    }
+
+    /**
+     * The note to expect on a beat: the one written down the last time, or else the one that sounded there eight or four bars ago, for most
+     * tunes come round again. Only the shape of the track hangs on it; the lights answer to what is heard.
+     */
+    private fun guess(beat: Double, at: Long, ms: Double): (Double) -> Int? = { b ->
+        if (at < 0) null else {
+            val then = at + (b - beat) * ms
+            known?.note(then.toLong()) ?: score?.run { note((then - 32 * ms).toLong()) ?: note((then - 16 * ms).toLong()) }
+        }
     }
 
     /** Turns the marble by what it rolled. */
@@ -202,7 +213,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
         val show = at.piece.name in GRAND || next.piece.name in GRAND
         val k = far.to((if (at.piece.name == "leap" || next.piece.name == "leap") 1.8f else if (show) 1.45f else 1f) * (if (part == Part.Chorus) 1.15f else if (part == Part.Quiet) 0.94f else 1f), dt)
         val z = height.to(s.at.z, dt)
-        val profile = aside.to(if (at.piece.name == "tiles" || next.piece.name == "tiles") 1f else 0f, dt)
+        val profile = aside.to(if (at.piece.name == "tiles" || next.piece.name == "tiles") 1f else if (at.piece.name == "ride") 0.6f else 0f, dt)
         fun from(side: Float, k: Float): V {
             val c = cos(h)
             val n = sin(h)
@@ -265,8 +276,9 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
                 val k = zone % Scene.RING
                 val lit = zone < lastZone && litZone[k] == zone
                 // What has been played keeps the colour of its note: the deep ones in the cover's deepest shades, the high in its brightest.
-                val place = if (lit && litNote[k] >= 0) litNote[k] else ((inPhrase + i.toFloat() / p.piece.zones) / 4).coerceAtMost(1f)
-                val tone = shades.tone(if (lit && litNote[k] >= 0) phrase and 1 else phrase, (place * 24).toInt() / 24f, lively)
+                val told = if (lit) litNote[k] else p.piece.notes.getOrNull(i)?.let { ((it - 50) / 30f).coerceIn(0f, 1f) } ?: -1f
+                val place = if (told >= 0) told else ((inPhrase + i.toFloat() / p.piece.zones) / 4).coerceAtMost(1f)
+                val tone = shades.tone(if (told >= 0) phrase and 1 else phrase, (place * 24).toInt() / 24f, lively)
                 val c = lights.getOrPut(tone) { lightOf(tone) }
                 val tile = p.piece.tiles.isNotEmpty() && i >= p.piece.spans[0].zones && i < p.piece.spans[0].zones + p.piece.tiles.size
                 var level = if (lit) {
@@ -294,7 +306,7 @@ internal class Show(seed: Int, private val pulse: Pulse, private val file: File?
     private companion object {
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 18.0
-        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles")
+        val GRAND = setOf("spiral270", "downturn180", "hairpin180", "jump_transfer", "steep_descent", "wide_banked90", "leap", "tiles", "ride")
     }
 }
 

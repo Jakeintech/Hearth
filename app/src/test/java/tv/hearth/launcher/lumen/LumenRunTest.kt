@@ -211,3 +211,50 @@ class LumenDirectorTest {
         assertTrue(p.tiles[0].low > p.tiles[1].low + 0.5f)
     }
 }
+
+class LumenRideTest {
+    private val tune = listOf(60, 67, 64, 72, 62, 69, 65, 76)
+
+    private fun run(seed: Int, period: Float, big: Boolean, calm: Boolean = false): Run {
+        val r = Run(seed)
+        var tries = 0
+        while ((r.placed.lastOrNull()?.beat ?: 0.0) < 150) {
+            r.keep = r.placed.size - 8
+            r.lay(Run.Ask(0.7f, calm, big, period, emptyList()) { b -> tune[(b.toInt() / 2).mod(8)] })
+            assertTrue("seed $seed is stuck", ++tries < 900)
+        }
+        return r
+    }
+
+    @Test fun mostOfTheRun_isHills_andTheyAreSteep() {
+        for (period in listOf(0.36f, 0.43f, 0.5f, 0.63f, 0.75f)) for (big in listOf(false, true)) {
+            var ridden = 0.0; var all = 0.0; var steep = 0f; var tall = 0f; var worst = 0.0; var n = 0
+            for (seed in 1..5) {
+                val r = run(seed, period, big)
+                for ((a, b) in r.placed.zipWithNext()) {
+                    all += b.beat - a.beat
+                    if (a.piece.name != "ride") continue
+                    ridden += b.beat - a.beat; n++
+                    val span = a.piece.spans[0]
+                    steep += span.t.maxOf { abs(it.z) / Math.hypot(it.x.toDouble(), it.y.toDouble()).toFloat() }
+                    tall += span.p.maxOf { it.z } - span.p.minOf { it.z }
+                    for (m in a.strikes) worst = maxOf(worst, abs(r.clock(m.beat) - m.time))
+                }
+            }
+            println("RIDE period $period big $big: ${(100 * ridden / all).toInt()}% of beats, $n rides, steepest ${steep / n}, height ${tall / n}, off $worst")
+            assertTrue("$period $big", ridden / all > 0.5)
+            assertTrue(worst < 1e-6)
+        }
+    }
+
+    @Test fun aHigherNote_hasAHigherCrest() {
+        fun crest(size: Float) = Kit.ride(2.3f, 0.2f, listOf(Kit.Wave(2, true, size), Kit.Wave(2, false, 0.25f), Kit.Wave(2, true, 0.1f)), 0f, 1.6f, 0.5f)!!.spans[0].p.maxOf { it.z }
+        assertTrue(crest(0.25f) > crest(0.10f) + 0.08f)
+    }
+
+    @Test fun everyBlockOfARide_isOneNoteLong() {
+        val p = Kit.ride(2.2f, 0.2f, listOf(Kit.Wave(2, true, 0.2f), Kit.Wave(2, false, 0.25f), Kit.Wave(2, true, 0.1f)), 70f, 1.6f, 0.5f)!!
+        assertTrue("${p.zones}", p.zones in 11..13)
+        assertEquals(2, p.stops.size)
+    }
+}

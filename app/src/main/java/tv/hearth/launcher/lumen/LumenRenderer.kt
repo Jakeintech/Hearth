@@ -248,7 +248,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     private fun tidy() {
         if (meshes.size < 60) return
         val seen = scene.pieces.mapTo(HashSet()) { it.piece }
-        val gone = meshes.keys.filter { (it.name == "leap" || it.name == "tiles") && it !in seen }
+        val gone = meshes.keys.filter { it.custom && it !in seen }
         for (p in gone) meshes.remove(p)?.let { glDeleteVertexArrays(1, intArrayOf(it.array), 0); glDeleteBuffers(2, it.buffers, 0) }
     }
 
@@ -346,7 +346,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val updat
     }
 
     private fun mesh(piece: Piece) = meshes.getOrPut(piece) {
-        val b = Body(piece)
+        val b = piece.body ?: Body(piece); piece.body = null
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
         val array = ids[0]
