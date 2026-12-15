@@ -57,6 +57,16 @@ fun positionAt(position: Long, updatedAt: Long, speed: Float, playing: Boolean, 
     return moved.coerceIn(0, duration ?: Long.MAX_VALUE)
 }
 
+/**
+ * The sound leaves the speaker a moment after the player reports a position (the TV's mixer alone holds about
+ * 90 ms, measured on a TCL), so what is heard now is a little behind [positionAt]. Words and hits drawn for the
+ * song use this, so they land with what is heard rather than just before it.
+ */
+const val OUTPUT_LAG_MILLIS = 90L
+
+fun heardPositionAt(position: Long, updatedAt: Long, speed: Float, playing: Boolean, duration: Long?, now: Long): Long =
+    (positionAt(position, updatedAt, speed, playing, duration, now) - OUTPUT_LAG_MILLIS).coerceAtLeast(0)
+
 /** "3:05", or "1:02:05" past an hour. */
 fun clockText(millis: Long): String {
     val seconds = (millis / 1000).coerceAtLeast(0)

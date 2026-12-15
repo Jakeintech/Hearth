@@ -40,9 +40,29 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
         private set
 
     private val detector = OnsetDetector()
+    private val raw = FloatArray(bands)
+
+    /** One capture, as it was measured, for showing [OUTPUT_LAG_MILLIS] later so the picture meets the sound. */
+    class Frame(val at: Long, val level: FloatArray, val loudness: Float, val beat: Float)
+
+    private val frames = ArrayDeque<Frame>()
+    private val hits = ArrayDeque<Pair<Long, Onset>>()
+
+    /** The capture that was current [lagMillis] ago, or the oldest held. Null before the first. */
+    fun frameAt(nowMillis: Long, lagMillis: Long): Frame? = synchronized(frames) {
+        val wanted = nowMillis - lagMillis
+        frames.lastOrNull { it.at <= wanted } ?: frames.firstOrNull()
+    }
+
+    /** The oldest hit that has come due [lagMillis] after it was heard, or null. */
+    fun dueHit(nowMillis: Long, lagMillis: Long): Onset? = synchronized(frames) {
+        val first = hits.firstOrNull() ?: return null
+        if (first.first + lagMillis > nowMillis) return null
+        hits.removeFirst().second
+    }
 
     private var visualizer: Visualizer? = null
-    private var frames = 0
+    private var captures = 0
     private var peak = PEAK_FLOOR
     private var bassAverage = 0f
     private var lastBeat = 0L
@@ -80,22 +100,30 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
     private fun analyse(fft: ByteArray, samplingRateMilliHz: Int) {
         val magnitudes = fftMagnitudes(fft)
         val next = bandsOf(magnitudes, samplingRateMilliHz / 1000f, bands)
-        // Scale to the loudest recently (slowly forgotten, never below a floor), so a quiet song stays
-        // low and a loud one does not pin. Each band shows how far below that peak it sits: 40 dB of range.
+        // Each band is shown by how far below the loudest recent sound it sits. That loudest is kept a little
+        // above the real peak (headroom), so an ordinary loud moment fills most of a bar and only the song's
+        // peaks fill it. Referring to the frame's own top bin instead would put that bar at full height on
+        // every single capture. Quiet bands then fall away on a curve, so the bars have a shape.
         peak = max(next.max(), peak * 0.9985f).coerceAtLeast(PEAK_FLOOR)
+        val reference = peak * HEADROOM
         var sum = 0f
+        var full = 0
         for (i in 0 until bands) {
             // Music falls off towards the treble; a tilt lifts it so the whole spectrum shows.
-            val v = ((20f * log10(next[i] / peak + 1e-6f)) + RANGE_DB + TILT_DB * i / bands) / RANGE_DB
+            val v = ((20f * log10(next[i] / reference + 1e-6f)) + RANGE_DB + TILT_DB * i / bands) / RANGE_DB
             val level = v.coerceIn(0f, 1f)
+            raw[i] = level
             // Raw: the drawing side smooths it between captures, so it can react at once.
-            this.level[i] = level
-            sum += level
+            this.level[i] = Math.pow(level.toDouble(), SHAPE.toDouble()).toFloat()
+            if (this.level[i] > 0.92f) full++
+            sum += this.level[i]
         }
         loudness = (sum / bands).coerceIn(0f, 1f)
-        detector.feed(level, android.os.SystemClock.uptimeMillis())?.let {
+        val stamp = android.os.SystemClock.uptimeMillis()
+        detector.feed(raw, stamp)?.let {
             lastOnset = it
             onsets++
+            synchronized(frames) { hits.addLast(stamp to it); while (hits.size > 8) hits.removeFirst() }
         }
         // A kick: the bass jumps well above its own recent average, and is a fair part of the peak.
         val lowBands = max(1, bands / 8)
@@ -110,16 +138,22 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
             beat *= 0.8f
         }
         bassAverage = bassAverage * 0.9f + bass * 0.1f
+        synchronized(frames) {
+            frames.addLast(Frame(now, this.level.copyOf(), loudness, beat))
+            while (frames.size > 24) frames.removeFirst()
+        }
         // Developer aid: `adb shell setprop log.tag.HearthAudio DEBUG` prints what is heard, once a second.
-        if (++frames % 20 == 0 && android.util.Log.isLoggable("HearthAudio", android.util.Log.DEBUG)) {
-            android.util.Log.d("HearthAudio", "rate=${samplingRateMilliHz / 1000}Hz peak=$peak loudness=$loudness beat=$beat low=${this.level.take(6)} mid=${this.level.slice(20..25)} high=${this.level.takeLast(6)}")
+        if (++captures % 20 == 0 && android.util.Log.isLoggable("HearthAudio", android.util.Log.DEBUG)) {
+            android.util.Log.d("HearthAudio", "rate=${samplingRateMilliHz / 1000}Hz peak=$peak loudness=$loudness beat=$beat full=$full/$bands low=${this.level.take(6)} mid=${this.level.slice(20..25)} high=${this.level.takeLast(6)}")
         }
     }
 
     companion object {
         const val BANDS = 48
-        private const val RANGE_DB = 40f
-        private const val TILT_DB = 14f
+        private const val RANGE_DB = 42f
+        private const val TILT_DB = 10f
+        private const val HEADROOM = 1.6f
+        private const val SHAPE = 1.5f
         private const val PEAK_FLOOR = 12f
     }
 }
@@ -239,13 +273,14 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
         val l = levels?.takeIf { it.live } ?: return
         val now = android.os.SystemClock.uptimeMillis()
         if (now == at) return
+        val heard = l.frameAt(now, OUTPUT_LAG_MILLIS) ?: return
         val dt = (if (at == 0L) 33L else (now - at)).coerceIn(1L, 100L) / 1000f
         at = now
         val rise = 1f - kotlin.math.exp(-dt * 30f)
         val fall = 1f - kotlin.math.exp(-dt * 7f)
-        for (i in shown.indices) shown[i] += (l.level[i] - shown[i]) * (if (l.level[i] > shown[i]) rise else fall)
-        shownLoud += (l.loudness - shownLoud) * (if (l.loudness > shownLoud) rise else fall)
-        shownBeat = max(l.beat, shownBeat * kotlin.math.exp(-dt * 6f))
+        for (i in shown.indices) shown[i] += (heard.level[i] - shown[i]) * (if (heard.level[i] > shown[i]) rise else fall)
+        shownLoud += (heard.loudness - shownLoud) * (if (heard.loudness > shownLoud) rise else fall)
+        shownBeat = max(heard.beat, shownBeat * kotlin.math.exp(-dt * 6f))
     }
 
     /** How lively it is now: falls in quiet passages, rises with the intensity setting. */
@@ -255,6 +290,19 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
         return (shownLoud * 2.4f * gain).coerceIn(0.1f, 1.6f)
     }
 
+    /** Where the weight of the sound sits, 0 (all bass, dark and warm) to 1 (all treble, bright). 0.4 when unmeasured. */
+    fun brightness(): Float {
+        if (!live) return 0.4f
+        advance()
+        var weight = 0f
+        var sum = 0f
+        for (i in shown.indices) {
+            weight += shown[i]
+            sum += shown[i] * i
+        }
+        return if (weight < 0.01f) 0.4f else (sum / weight / (shown.size - 1)).coerceIn(0f, 1f)
+    }
+
     /** 1 on a kick, then falling away; 0 when nothing is measured. */
     fun beat(): Float {
         if (!live) return 0f
@@ -262,15 +310,10 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
         return shownBeat * gain
     }
 
-    private var seenOnsets = 0
-
-    /** The newest hit since the last call, or null. Only while the sound is measured. */
+    /** The next hit, once it is due at the speaker (a moment after it was measured), or null. Only while measured. */
     fun takeOnset(): Onset? {
         val l = levels?.takeIf { it.live } ?: return null
-        val count = l.onsets
-        if (count == seenOnsets) return null
-        seenOnsets = count
-        return l.lastOnset
+        return l.dueHit(android.os.SystemClock.uptimeMillis(), OUTPUT_LAG_MILLIS)
     }
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */

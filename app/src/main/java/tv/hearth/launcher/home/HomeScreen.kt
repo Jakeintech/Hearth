@@ -249,7 +249,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     var tab by remember { mutableStateOf(PlayerTab.NowPlaying) }
     var onTabs by remember { mutableStateOf(false) }
     var queueIndex by remember { mutableIntStateOf(0) }
-    val tabs = tabsFor(lyrics != null, playing?.upNext?.isNotEmpty() == true)
+    val tabs = tabsFor(playing?.upNext?.isNotEmpty() == true)
     // A tab whose content went (the song changed, the queue emptied) gives way to the song.
     LaunchedEffect(tabs) { if (tab !in tabs) tab = PlayerTab.NowPlaying }
     // The card went from under the focus: back to the app.
@@ -325,6 +325,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                     Dir.Down -> when {
                         tab == PlayerTab.UpNext && queueIndex < queue.lastIndex -> queueIndex++
                         tab == PlayerTab.Backgrounds -> model.chooseIntensity((model.visualIntensity + 1) % 5)
+                        tab == PlayerTab.Lyrics -> model.chooseLyrics(!model.showsLyrics)
                     }
                     Dir.Left -> if (tab == PlayerTab.Backgrounds) style(-1) else playing?.controls?.previous()
                     Dir.Right -> if (tab == PlayerTab.Backgrounds) style(1) else playing?.controls?.next()
@@ -473,11 +474,12 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                     when {
                         onTabs -> onTabs = false
                         tab == PlayerTab.Backgrounds -> tab = PlayerTab.NowPlaying
+                        tab == PlayerTab.Lyrics && !model.showsLyrics -> model.chooseLyrics(true)
                         tab == PlayerTab.UpNext -> playing.upNext.getOrNull(queueIndex)?.let { playing.controls.skipTo(it.id) }
                         else -> playing.controls.playPause()
                     }
                 },
-                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity,
+                lyrics = lyrics, tab = tab, onTabs = onTabs, queueIndex = queueIndex, intensity = model.visualIntensity, lyricsOn = model.showsLyrics,
             )
         }
     }

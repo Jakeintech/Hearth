@@ -77,9 +77,9 @@ enum class PlayerTab(@androidx.annotation.StringRes val label: Int) {
     Backgrounds(R.string.now_backgrounds_hint),
 }
 
-/** Only the tabs that have something to show: words if found, a queue if the app shares one. */
-fun tabsFor(hasLyrics: Boolean, hasQueue: Boolean): List<PlayerTab> =
-    PlayerTab.entries.filter { (it != PlayerTab.Lyrics || hasLyrics) && (it != PlayerTab.UpNext || hasQueue) }
+/** The tabs: the words are always there (so they can be switched on), a queue only if the app shares one. */
+fun tabsFor(hasQueue: Boolean): List<PlayerTab> =
+    PlayerTab.entries.filter { it != PlayerTab.UpNext || hasQueue }
 
 /**
  * What is playing, full screen, as tvOS shows its player: the artwork large over a moving picture,
@@ -103,8 +103,10 @@ fun NowScreen(
     queueIndex: Int = 0,
     /** 0 to 4: how strongly the visuals move; see [intensityGain]. */
     intensity: Int = 2,
+    /** Whether lyrics are switched on; the Lyrics tab says so and offers the switch. */
+    lyricsOn: Boolean = false,
 ) {
-    val tabs = tabsFor(lyrics != null, now.upNext.isNotEmpty())
+    val tabs = tabsFor(now.upNext.isNotEmpty())
     val context = LocalContext.current
     val art = rememberNowArt(now, 800)
     val colours = rememberColours(art)
@@ -121,7 +123,8 @@ fun NowScreen(
         onLongClick = now.controls::open, focusRequester = requester, focusedScale = 1f,
         label = stringResource(R.string.now_playing, now.title),
     ) {
-        PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying)
+        PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying,
+            lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) })
         when (tab) {
             PlayerTab.Backgrounds -> {
                 Tile(colours, 28.dp, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
@@ -134,7 +137,12 @@ fun NowScreen(
                 IntensityDots(intensity, colours, Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 128.dp))
             }
             PlayerTab.Lyrics -> {
-                if (lyrics != null) LyricsPage(now, art, lyrics, colours)
+                when {
+                    lyrics != null -> LyricsPage(now, art, lyrics, colours)
+                    !lyricsOn -> LyricsNote(now, art, stringResource(R.string.now_lyrics_off_title), stringResource(R.string.now_lyrics_off_body))
+                    else -> LyricsNote(now, art, stringResource(R.string.now_lyrics_none_title), stringResource(R.string.now_lyrics_none_body))
+                }
+                LyricsSwitch(lyricsOn, colours, Modifier.align(Alignment.TopEnd).padding(top = 78.dp, end = 48.dp))
                 Transport(now, colours, Modifier.align(Alignment.BottomCenter))
             }
             PlayerTab.UpNext -> {
@@ -290,27 +298,25 @@ private fun Chip(appName: String) {
 /** Progress and the controls, in one tile at the foot. */
 @Composable
 private fun Transport(now: NowPlaying, colours: NowColours, modifier: Modifier) {
-    Tile(colours, 30.dp, modifier.padding(start = 40.dp, end = 40.dp, bottom = 30.dp).fillMaxWidth().height(124.dp)) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Rail(now, colours, Modifier.fillMaxWidth())
-            Row(
-                Modifier.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ControlButton(R.drawable.ic_next, 18.dp, Modifier.size(width = 84.dp, height = 44.dp), rotate = 180f)
-                ControlButton(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play, 28.dp, Modifier.size(58.dp), lit = true)
-                ControlButton(R.drawable.ic_next, 18.dp, Modifier.size(width = 84.dp, height = 44.dp))
-            }
+    // One capsule of liquid glass holds the whole player: the three controls, then the progress.
+    Tile(colours, Dp.Infinity, modifier.padding(bottom = 30.dp).width(900.dp).height(76.dp)) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 14.dp, end = 30.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ControlButton(R.drawable.ic_next, 18.dp, Modifier.size(44.dp), rotate = 180f, plate = false)
+            ControlButton(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play, 24.dp, Modifier.size(52.dp), lit = true)
+            ControlButton(R.drawable.ic_next, 18.dp, Modifier.size(44.dp), plate = false)
+            Rail(now, colours, Modifier.weight(1f).padding(start = 16.dp))
         }
     }
 }
 
 /** A control on a tile: a pale pill; the main one a white plate with a dark mark, as tvOS draws focus. */
 @Composable
-internal fun ControlButton(icon: Int, glyph: Dp, modifier: Modifier, rotate: Float = 0f, lit: Boolean = false) {
+internal fun ControlButton(icon: Int, glyph: Dp, modifier: Modifier, rotate: Float = 0f, lit: Boolean = false, plate: Boolean = true) {
     Box(
-        modifier.clip(RoundedCornerShape(50)).background(if (lit) Color(0xEBFFFFFF) else Color(0x2EFFFFFF)),
+        modifier.clip(RoundedCornerShape(50)).background(if (lit) Color(0xEBFFFFFF) else if (plate) Color(0x2EFFFFFF) else Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
         Image(
@@ -393,6 +399,38 @@ private fun Strip(current: PlayerStyle, art: Bitmap?, photo: Bitmap?, seed: Int,
     }
 }
 
+/** Where the words would be: why there are none, and what to press. */
+@Composable
+private fun BoxScope.LyricsNote(now: NowPlaying, art: Bitmap?, title: String, body: String) {
+    Row(
+        Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 76.dp),
+        horizontalArrangement = Arrangement.spacedBy(36.dp),
+    ) {
+        Column(Modifier.width(176.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Cover(art, 176.dp)
+            BasicText(now.title, Modifier.padding(top = 12.dp), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(now.artist, style = Type.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.weight(1f).height(292.dp), verticalArrangement = Arrangement.Center) {
+            BasicText(title, style = Type.Hero.copy(fontSize = 44.sp, lineHeight = 47.sp, letterSpacing = (-0.03).em))
+            BasicText(body, Modifier.padding(top = 10.dp).width(560.dp), style = Type.Callout.copy(fontSize = 20.sp, lineHeight = 27.sp))
+        }
+    }
+}
+
+/** A small glass capsule that says whether lyrics are on; Down on this tab (or OK, when off) switches it. */
+@Composable
+private fun LyricsSwitch(on: Boolean, colours: NowColours, modifier: Modifier) {
+    Row(
+        modifier.liquidGlass(Dp.Infinity, colours.accent, lit = on).padding(horizontal = 18.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(if (on) Color.White else Color(0x59FFFFFF)))
+        BasicText(stringResource(if (on) R.string.now_lyrics_on else R.string.now_lyrics_off), style = Type.Caption.copy(color = Color.White))
+        BasicText(stringResource(R.string.now_lyrics_switch_hint), style = Type.Caption.copy(color = Color(0x99FFFFFF)))
+    }
+}
+
 /** The words: one line at a time, large at the top of the tile, lit word by word as it is sung. */
 @Composable
 private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyric>, colours: NowColours) {
@@ -417,7 +455,7 @@ private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, mod
     // Wake often while a line is being sung, so the words light on time; the line changes on its own beat.
     LaunchedEffect(lines, now) {
         while (true) {
-            position = positionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime())
+            position = heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime())
             index = lineAt(lines, position)
             if (!now.playing) break
             delay(70)

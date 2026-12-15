@@ -269,7 +269,7 @@ class HomeNavigationTest {
     @Test fun player_tabsChooseTheView_backgroundsAreChosenWithTheArrows_okReturnsToTheSong() {
         play()
         await { rule.onNodeWithContentDescription("Now playing: A song") }
-        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionRight, Key.DirectionDown))
         await { rule.onNodeWithText("Earth") }
         assertEquals(tv.hearth.launcher.now.PlayerStyle.Colours, model.playerStyle)
         press(listOf(Key.DirectionRight, Key.DirectionRight))
@@ -285,7 +285,7 @@ class HomeNavigationTest {
     @Test fun player_backClosesTheTabsThenTheView_thenThePlayer() {
         play()
         await { rule.onNodeWithContentDescription("Now playing: A song") }
-        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionRight, Key.DirectionDown))
         await { rule.onNodeWithText("Earth") }
         back()
         rule.onNodeWithText("Earth").assertDoesNotExist()
@@ -303,19 +303,24 @@ class HomeNavigationTest {
         rule.onNodeWithText("Up Next").assertDoesNotExist()
         play(upNext = listOf(tv.hearth.launcher.now.QueueEntry(7, "Second song", "B"), tv.hearth.launcher.now.QueueEntry(9, "Third song", "C")))
         await { rule.onNodeWithText("Up Next") }
-        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionRight, Key.DirectionDown))
         await { rule.onNodeWithText("Third song") }
         press(listOf(Key.DirectionDown, Key.DirectionCenter))
         assertEquals(listOf("skipTo9"), calls)
     }
 
-    @Test fun lyrics_areOffByDefault_nothingIsAsked_andThereIsNoLyricsTab() {
+    @Test fun lyrics_areOffByDefault_nothingIsAsked_andTheTabOffersTheSwitch() {
         play()
         await { rule.onNodeWithContentDescription("Now playing: A song") }
-        press(listOf(Key.DirectionUp, Key.DirectionUp))
-        await { rule.onNodeWithText("Backgrounds") }
-        rule.onNodeWithText("Lyrics").assertDoesNotExist()
+        press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        await { rule.onNodeWithText("Lyrics are off") }
         assertEquals(emptyList<String>(), lyricsAsked)
+        press(listOf(Key.DirectionCenter))
+        await { rule.onNodeWithText("Sing") }
+        assertEquals(true, model.showsLyrics)
+        press(listOf(Key.DirectionDown))
+        await { rule.onNodeWithText("Lyrics are off") }
+        assertEquals(false, model.showsLyrics)
     }
 
     @Test fun lyrics_whenTurnedOn_areOnlyFetchedOnceThePlayerOpens_andHaveTheirOwnTab() {

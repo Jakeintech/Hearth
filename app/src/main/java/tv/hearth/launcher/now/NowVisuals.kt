@@ -91,6 +91,8 @@ internal fun rememberTicker(active: Boolean, every: Long = 40): State<Long> {
 @Composable
 fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = Modifier, count: Int = 48, pulse: Pulse = Pulse.Drawn, alpha: Float = 0.92f) {
     val time = rememberTicker(playing, if (pulse.live) 33 else 50)
+    // The little cap of each bar: jumps up with the bar, then sinks slowly, as on an analyser.
+    val caps = remember(count) { FloatArray(count) }
     Box(
         modifier.drawBehind {
             val t = time.value / 1000f
@@ -104,7 +106,7 @@ fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = 
                 val measured = pulse.band(abs(i - (count - 1) / 2f) / (count / 2f))
                 val level = if (measured != null) {
                     // Measured: the band's own loudness, lifted by the beat, nearly flat when silent.
-                    (measured * (1f + 0.35f * beat)).coerceIn(0f, 1f)
+                    (measured * (1f + 0.12f * beat)).coerceIn(0f, 1f)
                 } else {
                     val envelope = exp(-away * away)
                     val wobble = if (playing) 0.3f + 0.7f * abs(sin(t * (1.4f + ((i * 7 + seed).mod(5)) * 0.37f) + i * 0.9f)) else 0.22f
@@ -115,6 +117,11 @@ fun Bars(seed: Int, playing: Boolean, colours: NowColours, modifier: Modifier = 
                     brush, Offset(i * gap + (gap - width) / 2, size.height - h), Size(width, h),
                     CornerRadius(width / 2), alpha = alpha,
                 )
+                if (measured != null) {
+                    caps[i] = if (level >= caps[i]) level else (caps[i] - 0.011f).coerceAtLeast(level)
+                    val capY = size.height - size.height * (0.06f + 0.94f * caps[i]) - width * 0.9f
+                    if (caps[i] > level + 0.03f) drawCircle(Color.White.copy(alpha = alpha * 0.7f), width * 0.32f, Offset(i * gap + gap / 2, capY))
+                }
             }
         },
     )
@@ -165,6 +172,8 @@ fun PlayerBackground(
     pulse: Pulse = Pulse.Drawn,
     /** Quieter, for tabs with words on them. */
     calm: Boolean = false,
+    lyrics: List<Lyric>? = null,
+    position: () -> Long = { 0L },
 ) {
     Box(modifier.fillMaxSize()) {
         if (style == PlayerStyle.Earth && photo != null) {
@@ -203,7 +212,7 @@ fun PlayerBackground(
             else -> Unit
         }
         }
-        if (style == PlayerStyle.Marble) Marble(colours, seed, animated, pulse, calm)
+        if (style == PlayerStyle.Marble) Marble(colours, seed, animated, pulse, calm, lyrics, playing, position)
     }
 }
 
@@ -321,30 +330,46 @@ private fun Orbs(seed: Int, colours: NowColours, animated: Boolean, pulse: Pulse
     Canvas(Modifier.fillMaxSize()) {
         val now = time.value
         if (animated && now != last[0]) {
-            field.step(((now - last[0]).coerceIn(0L, 100L)) / 1000f * (0.5f + 1.1f * pulse.energy()))
+            field.step(((now - last[0]).coerceIn(0L, 100L)) / 1000f * (0.4f + 0.8f * pulse.energy()))
             last[0] = now
+            // A hit in the sound strikes the pad that plays that part of the spectrum, and its neighbours softly.
+            pulse.takeOnset()?.let { hit ->
+                field.orbs.forEachIndexed { i, orb ->
+                    val near = abs((i + 0.5f) / field.orbs.size - hit.band)
+                    if (near < 0.2f) orb.flash = maxOf(orb.flash, (1f - near / 0.2f) * (0.6f + 0.4f * hit.strength))
+                }
+            }
         }
         val unit = size.height / OrbField.HEIGHT
-        for (orb in field.orbs) {
+        val white = Color.White
+        field.orbs.forEachIndexed { i, orb ->
+            // Each orb is one pad of a synth: it holds one part of the spectrum (the largest the bass, the smallest the
+            // treble) and swells and brightens as the song plays that part.
+            val voice = pulse.band((i + 0.5f) / field.orbs.size)
+            val level = voice ?: (0.35f + 0.25f * sin(time.value / 1000f * (0.6f + 0.17f * i) + i))
             val colour = colours.trio[orb.colour % 3]
             val centre = Offset(orb.x * unit, orb.y * unit)
-            val radius = orb.r * unit * (1f + 0.06f * pulse.beat())
-            val knock = maxOf(orb.flash, pulse.beat() * 0.6f)
-            // Light adds where orbs overlap, as glass over a bright room does.
+            val radius = orb.r * unit * (1f + 0.2f * level + 0.1f * orb.flash)
+            val strength = (0.12f + 0.62f * level + 0.5f * orb.flash).coerceAtMost(1f)
+            // No edge: a soft body that is bright at the centre and thins to nothing, and a wide halo. Light adds
+            // where pads overlap, as chords do.
             drawCircle(
                 Brush.radialGradient(
-                    listOf(colour.copy(alpha = 0.10f), colour.copy(alpha = 0.22f + 0.2f * knock), colour.copy(alpha = 0.55f + 0.3f * knock)),
-                    centre + Offset(-radius * 0.2f, -radius * 0.25f), radius * 1.15f,
+                    listOf(lighten(colour).copy(alpha = strength), colour.copy(alpha = strength * 0.6f), colour.copy(alpha = strength * 0.16f), Color.Transparent),
+                    centre, radius * 1.05f,
                 ),
-                radius, centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
+                radius * 1.05f, centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
             )
-            drawCircle(colour.copy(alpha = 0.16f + 0.2f * knock), radius * (1.18f + 0.1f * knock), centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
-            // The rim, and the two places the light catches: top left, and bounced back at the foot right.
-            drawCircle(Color.White.copy(alpha = 0.22f + 0.4f * knock), radius, centre, style = Stroke(1.2.dp.toPx()))
-            val box = Size(radius * 2, radius * 2)
-            val corner = centre - Offset(radius, radius)
-            drawArc(Color.White.copy(alpha = 0.85f), 195f, 70f, false, corner, box, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-            drawArc(Color.White.copy(alpha = 0.45f), 15f, 40f, false, corner, box, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            drawCircle(
+                Brush.radialGradient(listOf(colour.copy(alpha = 0.34f * strength), Color.Transparent), centre, radius * 1.9f),
+                radius * 1.9f, centre, blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
+            )
+            if (orb.flash > 0.05f) {
+                drawCircle(
+                    Brush.radialGradient(listOf(white.copy(alpha = 0.55f * orb.flash), Color.Transparent), centre - Offset(radius * 0.1f, radius * 0.15f), radius * 0.55f),
+                    radius * 0.55f, centre - Offset(radius * 0.1f, radius * 0.15f), blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
+                )
+            }
         }
     }
 }
@@ -365,7 +390,7 @@ internal class OrbField(seed: Int) {
                 r + random.nextFloat() * (WIDTH - 2 * r), r + random.nextFloat() * (HEIGHT - 2 * r),
                 kotlin.math.cos(angle) * speed, sin(angle) * speed, r, i,
             )
-        }
+        }.sortedByDescending { it.r }
     }
 
     fun warm(seconds: Float) {

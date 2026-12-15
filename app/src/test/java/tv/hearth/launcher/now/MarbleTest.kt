@@ -88,4 +88,91 @@ class MarbleTest {
         val w = MarbleWorld.preview(7)
         assertTrue(w.along() > 1f)
     }
+
+    @Test fun eachHit_letsGoANote_pickedByWhereItLanded_andItFadesAway() {
+        val w = MarbleWorld(1)
+        w.onset(0.6f, 0.1f)
+        assertEquals(2, w.notes.last().kind)
+        w.onset(0.6f, 0.5f)
+        assertEquals(0, w.notes.last().kind)
+        w.onset(0.6f, 0.9f)
+        assertEquals(1, w.notes.last().kind)
+        repeat(150) { w.step(0.02f) }
+        assertTrue(w.notes.isEmpty())
+    }
+
+    @Test fun aLivelierSong_movesTheDustFaster() {
+        val calm = MarbleWorld(1).also { it.mood = 0f }
+        val driving = MarbleWorld(1).also { it.mood = 1f }
+        repeat(10) { calm.step(0.05f); driving.step(0.05f) }
+        assertTrue(driving.dust[0][1] < calm.dust[0][1] || driving.dust[0][1] > 0.9f)
+    }
+}
+
+class WordTrackTest {
+    private val song = listOf(
+        Lyric(1_000, "one two three four"),
+        Lyric(3_000, "five six"),
+        Lyric(9_000, "seven"),
+    )
+
+    @Test fun theMarbleLandsOnEachWord_atTheWordsStart() {
+        val track = WordTrack.of(song)
+        val starts = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
+        val before = track.pose(starts[1] - 1, true)
+        val at = track.pose(starts[1], true)
+        assertEquals(0, before.landed)
+        assertEquals(1, at.landed)
+        assertEquals(1f, at.along - 1f + 1f, 0.01f)
+    }
+
+    @Test fun aHopLeavesOneWordEarlier_soTheFlightLastsAsLongAsTheWordBefore() {
+        val track = WordTrack.of(song)
+        val s = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
+        val mid = track.pose((s[0] + s[1]) / 2, true, 0.6f)
+        assertTrue(mid.height > 0.05f)
+        assertTrue(mid.along > 0f && mid.along < 1f)
+        assertTrue(!mid.gliding)
+    }
+
+    @Test fun aLongRest_isRolledAcrossAsARunOfSmallPads_notOneGiantLeap() {
+        val track = WordTrack.of(song)
+        // After "six" the next word is some seconds away: the marble is gliding, low.
+        val s = wordStarts(listOf("five", "six"), 3_000, 9_000)
+        val during = track.pose(s[1] + 2_000, true, 0.6f)
+        assertTrue(during.gliding)
+        assertTrue(during.height < 0.15f)
+        val landedAtSeven = track.pose(9_000, true)
+        assertTrue(landedAtSeven.landed > during.landed)
+    }
+
+    @Test fun beforeTheFirstWord_andAfterTheLast_itRests() {
+        val track = WordTrack.of(song)
+        assertEquals(0f, track.pose(0, true).along, 0f)
+        assertTrue(track.pose(60_000, true).height < 0.05f)
+    }
+
+    @Test fun paused_itSitsOnAPad_notMidAir() {
+        val track = WordTrack.of(song)
+        val s = wordStarts(listOf("one", "two", "three", "four"), 1_000, 3_000)
+        assertTrue(track.pose((s[0] + s[1]) / 2, false).height < 0.05f)
+    }
+
+    @Test fun longerFlightsLeapHigher() {
+        assertTrue(WordTrack.heightFor(700, 5) > WordTrack.heightFor(200, 5))
+        assertTrue(WordTrack.heightFor(100, 3) < 0.3f)
+    }
+
+    @Test fun noWords_noTrack() {
+        assertTrue(WordTrack.of(listOf(Lyric(0, ""), Lyric(5_000, " "))).isEmpty())
+    }
+
+    @Test fun padsAcrossARest_areRails_andTheOnesOnWordsAreNot() {
+        val track = WordTrack.of(song)
+        val s = wordStarts(listOf("five", "six"), 3_000, 9_000)
+        val during = track.pose(s[1] + 2_000, true)
+        assertTrue(track.isRest(during.landed) || track.isRest(during.landed + 1))
+        assertTrue(!track.isRest(0))
+        assertTrue(!track.isRest(track.pose(1_000, true).landed))
+    }
 }
