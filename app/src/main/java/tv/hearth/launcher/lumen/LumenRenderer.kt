@@ -73,7 +73,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val RAIL = 4; const val BEAMS = 6; const val SPARKS = 160; const val LAMPS = 6 }
+    companion object { const val RING = 512; const val RAIL = 4; const val BEAMS = 6; const val SPARKS = 220; const val LAMPS = 6 }
 }
 
 /**
@@ -216,7 +216,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         h = height
         settled = 0
         if (this::behind.isInitialized) for (t in listOf(behind, glareA, glareB)) { glDeleteFramebuffers(1, intArrayOf(t.frame), 0); glDeleteTextures(1, intArrayOf(t.texture), 0) }
-        behind = target(width / 5, height / 5)
+        behind = target(width / 4, height / 4)
         glareA = target(width / 6, height / 6)
         glareB = target(width / 6, height / 6)
     }
@@ -324,7 +324,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
-        glUniform1f(place(bloom, "uMuch"), 0.30f * (1 - s.dim))
+        glUniform1f(place(bloom, "uMuch"), 0.26f * (1 - s.dim))
         glUniform1f(place(bloom, "uDim"), s.dim)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -454,7 +454,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         for (i in 0 until Scene.BEAMS) {
             val foot = V(s.beams[i * 4], s.beams[i * 4 + 1], s.floor) - s.eye
             val way = V(s.beams[i * 4 + 2], s.beams[i * 4 + 3], 1f)
-            line(foot, foot + way * 7f, s.beamLight[i * 3], s.beamLight[i * 3 + 1], s.beamLight[i * 3 + 2], 0.075f)
+            line(foot, foot + way * 7f, s.beamLight[i * 3] * 0.8f, s.beamLight[i * 3 + 1] * 0.8f, s.beamLight[i * 3 + 2] * 0.8f, 0.045f)
         }
         if (s.ring[0] + s.ring[1] + s.ring[2] > 0.02f) {
             val mid = V(s.middle.x - s.eye.x, s.middle.y - s.eye.y, 0f)
@@ -465,7 +465,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
                 for (i in 1..AROUND) {
                     val w = 2 * Math.PI.toFloat() * i / AROUND
                     val b = mid + V(2.65f * kotlin.math.cos(w), 2.65f * kotlin.math.sin(w), z)
-                    line(a, b, s.ring[0], s.ring[1], s.ring[2], 0.040f)
+                    line(a, b, s.ring[0], s.ring[1], s.ring[2], 0.026f)
                     a = b
                 }
             }
@@ -512,12 +512,13 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUseProgram(body)
         glDisable(GL_BLEND)
         glUniform1f(place(body, "uPart"), 1f)
+        glUniform1f(place(body, "uKeys"), 0f)
         val eye = scene.eye
         for (p in scene.parts) {
             val far = V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length
             if (far > 4f || lit && (p.light[3] < 0.5f || far > 2.5f)) continue
             // Riding along, nothing is to slap the lens.
-            if (far < (if (p.kind == Part3.Kind.Hoop) 0.12f else if (p.kind == Part3.Kind.Flipper) 0.32f else 0.75f)) continue
+            if (far < (if (p.kind == Part3.Kind.Hoop) (if (scene.wide > 0.41f) 0.12f else 0.75f) else if (p.kind == Part3.Kind.Flipper) 0.32f else 1.0f)) continue
             val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
             p.place.copyInto(model)
             model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z
@@ -666,7 +667,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         const val LIT_ONES = 0
         const val SOLID = 1
         const val RINGS = 3
-        const val AROUND = 40
+        const val AROUND = 72
         val LIT = setOf("body.frag", "marble.frag", "rod.frag", "room.frag")
         val ROD = arrayOf(floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(-1f, 1f), floatArrayOf(1f, 0f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }

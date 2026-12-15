@@ -15,6 +15,7 @@ in vec3 vAfter;
 in vec3 vGot;
 uniform highp vec3 uString[6];     // how far each string swings, how short its waves are, and where they are in their turn
 in highp float vAlong;             // how far along the run it is from the marble, in metres
+uniform highp float uKeys;
 uniform float uPart;        // 1 for what stands beside the track
 out vec4 color;
 
@@ -72,9 +73,9 @@ void main() {
     float string = bed * (1.0 - smoothstep(thick - fine, thick + fine, wire)) * clamp(1.5 - fine * 18.0, 0.0, 1.0);
     const float rough = 1.0;
 
-    float fill = (0.52 + 0.42 * lamp * outside + 0.12 * cell.y) * shape * rough;
+    float fill = (0.40 + 0.46 * lamp * outside + 0.10 * cell.y) * shape * rough;
     float full = max(vOwn.r, max(vOwn.g, vOwn.b));
-    vec3 own = vOwn.rgb * fill + full * 0.07 * lamp * lamp * outside * vOwn.a;
+    vec3 own = vOwn.rgb * fill + full * 0.05 * lamp * lamp * outside * vOwn.a;
     vec3 plastic = own + vec3(0.010) * (0.5 + 0.5 * n.z) * rough + vGot * (0.16 + 0.10 * n.z) * (1.0 - 0.7 * vOwn.a) * rough;
     // A lit neighbour shines in through the end they share, and along the plastic, dying away.
     vec3 spill = vEnd.x < 5.0 ? vBefore * (0.50 * exp(-vEnd.x * 13.0) + 0.10 * exp(-vEnd.x * 4.0)) + vAfter * (0.50 * exp(-vEnd.y * 13.0) + 0.10 * exp(-vEnd.y * 4.0)) : vec3(0.0);
@@ -88,13 +89,20 @@ void main() {
     vec3 black = vec3(0.0035) + vGot * 0.035 + vOwn.rgb * 0.030 + f * 0.06 + spill * 0.10;
     // The tops of the rails are the line of the song itself, drawn in light.
     float tune = track * step(0.45, vQ.y) * line(edge, 0.0055);
-    black = mix(black, vOwn.rgb * 1.5 + full * 0.5 * vOwn.a + spill * 0.4, tune);
+    black = mix(black, vOwn.rgb * 1.5 + full * 0.35 * vOwn.a + spill * 0.4 + vec3(0.014), tune);
     // A string is dark wire at rest, and bright where it swings.
     vec3 wired = mix(plastic * 0.42, vOwn.rgb * 1.2 + vec3(0.55) * max(vOwn.a, 0.25), min(1.0, uString[which].x * exp(-2.2 * abs(vAlong)) * 1.6));
     plastic = mix(plastic, wired, string);
     // What stands beside the track is graphite, with its edges lit.
-    vec3 dark = vec3(0.012) * (0.6 + 0.6 * n.z) + vGot * 0.07 + f * 0.05 + vec3(0.05) * gloss + vOwn.rgb * 0.20 * shape;
+    vec3 dark = vec3(0.012) * (0.6 + 0.6 * n.z) + vGot * 0.07 + f * 0.06 + vec3(0.06) * gloss + vOwn.rgb * 0.11 * shape;
     plastic = mix(plastic, dark, uPart);
     black = mix(black, vOwn.rgb * 1.1 + vec3(0.01), uPart);
-    color = vec4(shown(mix(plastic, black, max(trim, tune))), 1.0);
+    vec3 sum = mix(plastic, black, max(trim, tune));
+    // Piano keys: ivory and ebony under lacquer. A struck one is lit through.
+    if (uKeys > 0.5 && track < 0.5 && q.x < 0.6) {
+        float ebony = step(q.x, 0.4);
+        vec3 ivory = vec3(0.105, 0.098, 0.086) * (0.35 + 0.65 * n.z) * (1.0 - 0.75 * smoothstep(0.02, -0.40, vQ.y)) + vGot * 0.34 + vOwn.rgb * 0.85 + full * 0.30 * vOwn.a;
+        sum = mix(ivory, vec3(0.004) + vGot * 0.05, ebony) * (1.0 - 0.5 * smoothstep(0.075, 0.015, under)) + vec3(0.10) * gloss + f * 0.09;
+    }
+    color = vec4(shown(sum), 1.0);
 }

@@ -105,12 +105,13 @@ internal class Shades(private val families: List<Pair<Float, Float>>, val bold: 
     }
 
     /**
-     * The colour of bar number [bar]. One colour leads: every other bar is in it, and the others come in between by turns, so that a song has a look of its
-     * own and the rest are accents.
+     * The colour of bar number [bar]. Two colours carry the song, the first and the one set against it, bar by bar; once in eight bars one of the others comes
+     * in as an accent.
      */
     fun bar(bar: Int): Tone {
         val some = if (families.size > 1) families else listOf(families[0], (families[0].first + 32f).mod(360f) to families[0].second)
-        val (hue, saturation) = if (bar.mod(2) == 0) some[0] else some[1 + (bar / 2).mod(some.size - 1)]
+        val rest = some.drop(1).sortedByDescending { hueGap(it.first, some[0].first) }
+        val (hue, saturation) = if (bar.mod(2) == 0) some[0] else if (bar.mod(8) == 5 && rest.size > 1) rest[1 + Math.floorDiv(bar, 8).mod(rest.size - 1)] else rest[0]
         return Tone(hue, saturation, 0.5f)
     }
 

@@ -33,8 +33,10 @@ out mediump vec3 vGot;      // the light of others on it
 void main() {
     vec4 p = uPlace * vec4(aPos, 1.0);
     vOwn = uOwn.a < 0.0 ? texture(uZones, vec2((uZone + aZone) / 512.0, 0.5)) : uOwn;
-    if (uOwn.a < 0.0) p.z -= uKeys * 0.030 * max(vOwn.a - 1.0, 0.0);
+    if (uOwn.a < 0.0 && aEnd.x > 8.5) p.z -= uKeys * 0.026 * max(vOwn.a - 1.0, 0.0);
     vOwn.a = min(vOwn.a, 1.0);
+    // A key that only lies beside the one that is struck.
+    if (aEnd.x > 7.5 && aEnd.x < 8.5) vOwn = vec4(0.0);
     vec3 t = mat3(uPlace) * aTan;
     vec3 l = mat3(uPlace) * aLeft;
     vec3 u = cross(t, l);

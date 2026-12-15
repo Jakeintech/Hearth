@@ -116,7 +116,7 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
                             v[q + 11] = n * c + m * k; v[q + 13] = m * c - n * k
                         }
                     }
-                    val round = 16
+                    val round = 32
                     for (i in 0 until round) {
                         val a = 2 * PI.toFloat() * i / round
                         val b = 2 * PI.toFloat() * (i + 1) / round
@@ -130,10 +130,10 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
                 }
                 Kind.Cymbal -> {
                     lathe(listOf(Triple(0.009f, -0.12f, false), Triple(0.009f, 0.27f, false)), 6)
-                    lathe(listOf(Triple(0.002f, 0.262f, false), Triple(0.135f, 0.268f, true), Triple(0.135f, 0.274f, true), Triple(0.040f, 0.288f, false), Triple(0.030f, 0.302f, false), Triple(0.001f, 0.306f, false)), 20)
+                    lathe(listOf(Triple(0.002f, 0.262f, false), Triple(0.135f, 0.268f, true), Triple(0.135f, 0.274f, true), Triple(0.040f, 0.288f, false), Triple(0.030f, 0.302f, false), Triple(0.001f, 0.306f, false)), 36)
                 }
                 Kind.Drum -> {
-                    lathe(listOf(Triple(0.001f, -0.075f, false), Triple(0.128f, -0.075f, false), Triple(0.140f, -0.075f, true), Triple(0.140f, 0.075f, true), Triple(0.128f, 0.075f, false), Triple(0.001f, 0.075f, false)), 20)
+                    lathe(listOf(Triple(0.001f, -0.075f, false), Triple(0.128f, -0.075f, false), Triple(0.140f, -0.075f, true), Triple(0.140f, 0.075f, true), Triple(0.128f, 0.075f, false), Triple(0.001f, 0.075f, false)), 36)
                     // Laid on its side, the skins to left and right.
                     for (q in v.indices step Body.FLOATS) {
                         val (y, z) = v[q + 1] to v[q + 2]
@@ -148,7 +148,7 @@ internal class Part3(val kind: Kind, val at: V, val along: V, val left: V, val u
                 }
                 Kind.Flipper -> box(-0.20f, 0.012f, 0.055f, -0.030f, 0f)
                 Kind.Hoop -> {
-                    val around = 28
+                    val around = 48
                     val tube = 6
                     for (i in 0..around) for (j in 0..tube) {
                         val w = 2 * PI.toFloat() * i / around

@@ -49,10 +49,10 @@ internal class Cue(
 ) {
     /**
      * A leap that comes down on the beat; a great fall that begins on it; that fall with a loop after it; or with its end turned up and off into the air, as
-     * the letter J; a spiral down; a bowl to circle and drop out of; a weave from side to side; or a row of tiles, the first struck on it, or of angled blocks that
-     * throw it from one side to the other.
+     * the letter J; a spiral down; a bowl to circle and drop out of; a weave from side to side; or a row of tiles, the first struck on it, or a long steep stair of
+     * them, or of angled blocks that throw it from one side to the other.
      */
-    enum class Kind { Leap, Dip, Loop, Hook, Spiral, Bowl, Weave, Tiles, Zigzag }
+    enum class Kind { Leap, Dip, Loop, Hook, Spiral, Bowl, Weave, Tiles, Cascade, Zigzag }
 }
 
 /** Where the marble is at one moment of its own clock, and everything about the track under it. */
@@ -188,7 +188,7 @@ internal class Run(private val seed: Int) {
         // The marble is to be at the top on the beat: the fall comes before, and the way up.
         Cue.Kind.Loop -> cue.beat - max(1, kotlin.math.ceil(0.30f / beat(ask)).toInt()) - max(1, kotlin.math.ceil(0.22f / beat(ask)).toInt())
         Cue.Kind.Leap -> cue.beat - airBeats(ask) - runUp(ask)
-        Cue.Kind.Tiles, Cue.Kind.Zigzag -> Math.floor(cue.beat - first(ask) - 0.75 * runUp(ask))
+        Cue.Kind.Tiles, Cue.Kind.Cascade, Cue.Kind.Zigzag -> Math.floor(cue.beat - first(ask) - 0.75 * runUp(ask))
     }
 
     /** How long a leap hangs, in whole beats: about a third of a second of the marble's time, which is more than half a second to the eye. */
@@ -407,7 +407,7 @@ internal class Run(private val seed: Int) {
             val hops = ArrayList<Float>().apply { add((drop * b).toFloat()); hits.zipWithNext { p, q -> add(((q - p) * b).toFloat()) }; add((over * b).toFloat()) }
             val down = cue.beat + hits.last() + over
             val left = (kotlin.math.ceil(down - 1e-6) - down).let { if (it < 1e-6) 1.0 else it }
-            val piece = Kit.tiles(state.speed, (off * b).toFloat(), hops, (left * b).toFloat(), b, hits.map { cue.note(cue.beat + it) }, words, if (cue.kind == Cue.Kind.Zigzag) 0.80f else 0f)
+            val piece = Kit.tiles(state.speed, (off * b).toFloat(), hops, (left * b).toFloat(), b, hits.map { cue.note(cue.beat + it) }, words, if (cue.kind == Cue.Kind.Zigzag) 0.80f else 0f, cue.kind == Cue.Kind.Cascade)
             val marks = listOf(off) + hits.map { cue.beat + it - beats } + (down - beats)
             if (piece != null && set(piece, marks, at, heading, ask)) return true
             // No room for so long a row: a shorter one.

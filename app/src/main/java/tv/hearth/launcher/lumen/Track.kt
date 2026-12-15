@@ -311,7 +311,7 @@ internal object Kit {
      * seconds, on the next after hops[1], and so on, and after the last hop on the far side. Each tile lies a little lower than the one before and
      * gives back only part of the marble's fall, as a sprung bar does, so nothing but gravity is needed. [left] is the time from there to a beat.
      */
-    fun tiles(speed: Float, up: Float, hops: List<Float>, left: Float, beat: Float, notes: List<Int?> = emptyList(), words: List<String?> = emptyList(), /** By how much it is sent off to one side and the other, in radians, for angled blocks. */ zig: Float = 0f): Piece? {
+    fun tiles(speed: Float, up: Float, hops: List<Float>, left: Float, beat: Float, notes: List<Int?> = emptyList(), words: List<String?> = emptyList(), /** By how much it is sent off to one side and the other, in radians, for angled blocks. */ zig: Float = 0f, /** Down a steep stair rather than a shallow one. */ steep: Boolean = false): Piece? {
         val (length, v) = ramp(speed, up, 0f) ?: return null
         var x = length
         var y = 0f
@@ -335,7 +335,7 @@ internal object Kit {
                 return Piece("tiles", false, listOf(straight(length, 0f), aside(catch(x, z + MARBLE - 0.006f, down / v, more), y)), 0f, tiles, air)
             }
             val next = hops[i + 1]
-            rise = min(0.5f * GRAVITY * next - (0.012f + 0.10f * next) / next, 0.84f * down).coerceAtLeast(0.05f)
+            rise = min(0.5f * GRAVITY * next - (if (steep) 0.055f + 0.36f * next else 0.012f + 0.10f * next) / next, 0.84f * down).coerceAtLeast(0.05f)
             // Where the note is not known ahead the bars step down in size, as they lie on a marimba.
             val low = notes.getOrNull(i)?.let { ((76 - it) / 28f).coerceIn(0f, 1f) } ?: (0.75f - 0.5f * i / hops.size)
             var face: V? = null
@@ -686,7 +686,7 @@ internal class Body(piece: Piece) {
             for ((index, block) in blocks.withIndex()) {
             val (begin, stop) = block
             val long = stop - begin
-            val k = max(3, (long / (if (piece.name == "loop") 0.030f else 0.045f)).toInt())
+            val k = max(3, (long / (if (piece.name == "loop") 0.024f else 0.031f)).toInt())
             val at = (0..k).map { begin + long * it / k }
             fun frame(a: Float): Array<V> {
                 val x = (a / s.step).coerceIn(0f, s.p.lastIndex - 1e-3f)
@@ -767,7 +767,7 @@ internal class Body(piece: Piece) {
             }
             zone += s.zones
             // The tiles lie between the first span and the second.
-            if (s === piece.spans.first()) for (tile in piece.tiles) { bar(tile, zone + 0.5f, v, f); zone++ }
+            if (s === piece.spans.first()) for ((i, tile) in piece.tiles.withIndex()) { bar(tile, piece.tiles.getOrNull(i - 1), i, zone + 0.5f, v, f); zone++ }
         }
         corners = v.toFloatArray()
         faces = f.toShortArray()
@@ -784,7 +784,7 @@ internal class Body(piece: Piece) {
 
     /** The funnel, ring by ring, as thick as glassware, with a lip round the rim. */
     private fun funnel(g: Funnel, v: ArrayList<Float>, f: ArrayList<Short>) {
-        val round = 56
+        val round = 72
         for (i in 0 until Funnel.RINGS) for (under in booleanArrayOf(false, true)) {
             val base = v.size / FLOATS
             val steps = 3
@@ -876,7 +876,7 @@ internal class Body(piece: Piece) {
     private fun block(tile: Tile, up: V, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>) {
         val a = (tile.on - up * tile.on.dot(up)).unit()
         val l = up.cross(a)
-        val round = 20
+        val round = 32
         // Out from the middle of the skin to its hoop, down the shell, and in again underneath: distance, height, and whether it is an edge.
         val line = listOf(Triple(0.001f, 0f, false), Triple(0.115f, 0f, false), Triple(0.130f, 0f, true), Triple(0.130f, -0.012f, true), Triple(0.130f, -0.125f, false), Triple(0.130f, -0.140f, true), Triple(0.001f, -0.140f, false))
         for (i in 0 until line.size - 1) {
@@ -896,35 +896,59 @@ internal class Body(piece: Piece) {
         }
     }
 
-    /** A bar across the way. Its edges are given the places in the section that the edges of a wall have, so that they shine alike. */
-    private fun bar(tile: Tile, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>) {
+    /**
+     * What the marble comes down on: the word there, a drum, or else a key of a piano. The keys lie side by side all the way from the one [before], down the stair the
+     * marble makes; only those it strikes light up and go down.
+     */
+    private fun bar(tile: Tile, before: Tile?, index: Int, zone: Float, v: ArrayList<Float>, f: ArrayList<Short>) {
         if (tile.word != null && word(tile, tile.word, zone, v, f)) return
         if (tile.face != null) { block(tile, tile.face, zone, v, f); return }
-        val x = 0.055f + 0.020f * tile.low
-        val y = 0.085f + 0.065f * tile.low
-        val z = 0.085f
-        val aside = V(0f, 0.05f * (tile.low - 0.5f), 0f)
-        fun face(n: V, a: V, b: V) {
+        key(tile.at, KEY, false, zone, true, v, f)
+        // A few to lead in, before the first.
+        val from = before?.takeIf { it.word == null && it.face == null }?.at ?: (tile.at + V(-2.6f * 2 * KEY, 0f, 0.05f))
+        val way = tile.at - from
+        val many = max(1, Math.round(way.x / (2 * KEY + 0.004f)))
+        for (k in 1 until many) key(from + way * (k / many.toFloat()) + V(0f, 0f, -0.004f), way.x / many / 2 - 0.002f, false, zone, false, v, f)
+        // Black keys over the joints, in twos and threes.
+        for (k in 1..many) if ((k + index * 3) % 7 !in NO_BLACK) key(from + way * ((k - 0.5f) / many) + V(0f, 0.075f, 0.016f), 0.013f, true, zone, false, v, f)
+    }
+
+    private fun key(at: V, half: Float, black: Boolean, zone: Float, struck: Boolean, v: ArrayList<Float>, f: ArrayList<Short>) {
+        val x0 = at.x - half
+        val x1 = at.x + half
+        val y0 = at.y - if (black) 0.060f else 0.165f
+        val y1 = at.y + if (black) 0.075f else 0.165f
+        val z1 = at.z
+        val z0 = z1 - if (black) 0.030f else 0.050f
+        val e = 0.0045f
+        // The shader knows a key by where it says it is in the section: half way in for a white one, less for a black; and by its ends whether it is ever struck.
+        val q = if (black) 0.030f else 0.050f
+        val mark = if (struck) 9f else 8f
+        fun face(n: V, vararg c: V) {
             val base = v.size / FLOATS
-            for (k in 0..3) {
-                val s = if (k == 0 || k == 3) -1f else 1f
-                val r = if (k < 2) -1f else 1f
-                val c = V(n.x + a.x * s + b.x * r, n.y + a.y * s + b.y * r, n.z + a.z * s + b.z * r)
-                val w = tile.at + aside + V(c.x * x, c.y * y, (c.z - 1) * z / 2)
-                for (q in floatArrayOf(w.x, w.y, w.z, 1f, 0f, 0f, 0f, 1f, 0f, c.y * WALL, RIM + (c.z - 1) * 0.085f, n.x, n.y, n.z, zone, (c.x + 1) * x, (1 - c.x) * x)) v.add(q)
-            }
+            for (p in c) for (a in floatArrayOf(p.x, p.y, p.z, 1f, 0f, 0f, 0f, 1f, 0f, q, (p.z - z1), n.x, n.y, n.z, zone, mark, mark)) v.add(a)
             for (k in intArrayOf(0, 1, 2, 0, 2, 3)) f.add((base + k).toShort())
         }
-        face(V(0f, 0f, 1f), V(1f, 0f, 0f), V(0f, 1f, 0f))
-        face(V(0f, 0f, -1f), V(0f, 1f, 0f), V(1f, 0f, 0f))
-        face(V(1f, 0f, 0f), V(0f, 1f, 0f), V(0f, 0f, 1f))
-        face(V(-1f, 0f, 0f), V(0f, 0f, 1f), V(0f, 1f, 0f))
-        face(V(0f, 1f, 0f), V(0f, 0f, 1f), V(1f, 0f, 0f))
-        face(V(0f, -1f, 0f), V(1f, 0f, 0f), V(0f, 0f, 1f))
+        val up = V(0f, 0f, 1f)
+        // The top, its edges taken off, and the sides.
+        face(up, V(x0 + e, y0 + e, z1), V(x1 - e, y0 + e, z1), V(x1 - e, y1 - e, z1), V(x0 + e, y1 - e, z1))
+        val c = 0.7071f
+        face(V(0f, -c, c), V(x0, y0, z1 - e), V(x1, y0, z1 - e), V(x1 - e, y0 + e, z1), V(x0 + e, y0 + e, z1))
+        face(V(0f, c, c), V(x1, y1, z1 - e), V(x0, y1, z1 - e), V(x0 + e, y1 - e, z1), V(x1 - e, y1 - e, z1))
+        face(V(c, 0f, c), V(x1, y0, z1 - e), V(x1, y1, z1 - e), V(x1 - e, y1 - e, z1), V(x1 - e, y0 + e, z1))
+        face(V(-c, 0f, c), V(x0, y1, z1 - e), V(x0, y0, z1 - e), V(x0 + e, y0 + e, z1), V(x0 + e, y1 - e, z1))
+        face(V(0f, -1f, 0f), V(x0, y0, z0), V(x1, y0, z0), V(x1, y0, z1 - e), V(x0, y0, z1 - e))
+        face(V(0f, 1f, 0f), V(x1, y1, z0), V(x0, y1, z0), V(x0, y1, z1 - e), V(x1, y1, z1 - e))
+        face(V(1f, 0f, 0f), V(x1, y0, z0), V(x1, y1, z0), V(x1, y1, z1 - e), V(x1, y0, z1 - e))
+        face(V(-1f, 0f, 0f), V(x0, y1, z0), V(x0, y0, z0), V(x0, y0, z1 - e), V(x0, y1, z1 - e))
     }
 
     companion object {
         const val FLOATS = 17
+
+        /** Half the width of a white key, and the joints of an octave that have no black one. */
+        private const val KEY = 0.036f
+        private val NO_BLACK = setOf(2, 6)
 
         /** The room between two letters, for capitals 1 high. */
         private const val SPACE = 0.10f

@@ -158,7 +158,7 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
             val starts = wordStarts(words, l.atMillis, lines.getOrNull(i + 1)?.atMillis)
             if (l.atMillis < free || moments.any { l.atMillis > it.at - 4_500 && l.atMillis < it.at + 5_500 || it.at > l.atMillis && it.at < starts.last() + 4_500 } || told.any { it.first > l.atMillis - 5_500 && it.first < starts.last() + 4_000 }) continue
             out.add(Sung(words, starts))
-            free = starts.last() + 3_800
+            free = starts.last() + 7_000
         }
         sung = out
     }
@@ -187,14 +187,14 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
                 val first = on(s.starts[0])
                 if (first < beat - 8 || first > beat + reach) continue
                 // A word is played like the keys of a piano, letter by letter on the half beats. There is not time for all of them: the marble takes up the
-                // next that begins once it has done with the last, a short one only if nothing longer is near. The words after the first are only guessed
+                // next that begins once it has done with the last and a breath has passed, so that two words never run into one; a short one only if nothing longer is near. The words after the first are only guessed
                 // at, so they are taken to be sung on the nearest beat.
                 val step = if (period * Run.SLOW >= 230) 0.5 else if (period * Run.SLOW >= 115) 1.0 else 2.0
                 val keys = ArrayList<Double>()
                 val letters = ArrayList<String>()
                 for ((i, w) in s.words.withIndex()) {
                     val at = if (i == 0) 0.0 else Math.rint(on(s.starts[i])) - first
-                    if (keys.isNotEmpty() && at < keys.last() + step - 0.01 || keys.size + w.length > 12 && keys.size > 2) continue
+                    if (keys.isNotEmpty() && at < keys.last() + 2 * step - 0.01 || keys.size + w.length > 12 && keys.size > 2) continue
                     if (w.length < 3 && i < s.words.lastIndex && keys.isNotEmpty()) continue
                     val m = min(w.length, 7)
                     for (j in 0 until m) { keys.add(at + j * step); letters.add((if (j > 0) "+" else "") + w.substring(w.length * j / m, w.length * (j + 1) / m)) }
@@ -209,7 +209,7 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
             val at = phase + k * stride + 4
             val n = k.toLong()
             val kind = order[n.mod(order.size.toLong()).toInt()].let { if (gentle && it in ROUGH) Cue.Kind.Weave else it }
-            val hits = if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[n.mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
+            val hits = if (kind == Cue.Kind.Cascade) STAIRS[n.mod(STAIRS.size.toLong()).toInt()].map { if (period < 420) it * 2 else it }.filter { it <= 9 } else if (kind == Cue.Kind.Zigzag) (if (period < 420) BACK_AND_FORTH.map { it * 2 } else BACK_AND_FORTH) else if (kind == Cue.Kind.Tiles) RHYTHMS[n.mod(RHYTHMS.size.toLong()).toInt()] else emptyList()
             val long = if (hits.isNotEmpty()) hits.last() + 3 else 7.0
             if (taken.none { at - 3 < it.second && at + long > it.first }) out.add(Cue(at, kind, hits, note = note))
             k++
@@ -233,7 +233,7 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
                 null -> listOf(Cue.Kind.Tiles, Cue.Kind.Zigzag)
             }
             val random = java.util.Random(seed * 31L + 7)
-            val left = (k + more + Cue.Kind.Tiles).shuffled(random).toMutableList()
+            val left = (k + more + List(3) { Cue.Kind.Tiles } + List(5) { Cue.Kind.Cascade }).shuffled(random).toMutableList()
             val out = ArrayList<Cue.Kind>()
             // Never the same twice running, where that can be helped.
             while (left.isNotEmpty()) { val at = left.indexOfFirst { it != out.lastOrNull() }.coerceAtLeast(0); out.add(left.removeAt(at)) }
@@ -241,6 +241,11 @@ internal class Director(val moments: List<Moment>, private val score: Score?, li
         }
 
         private fun all(words: String, kind: Cue.Kind) = words.split(' ').map { it to kind }
+
+        /** The longer ones, for falling down a stair. */
+        val STAIRS = listOf(
+            listOf(0.0, 1.0, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 6.5, 7.0, 8.0), listOf(0.0, 0.5, 1.0, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0), listOf(0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0),
+        )
 
         /** Angled blocks are struck on the main beats, one after another. */
         val BACK_AND_FORTH = listOf(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0)

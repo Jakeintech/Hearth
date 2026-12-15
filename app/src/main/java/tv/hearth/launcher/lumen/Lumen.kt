@@ -216,6 +216,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         val ball = heard(s, now, dt)
         eye(scene, s, ahead, behind, pieces, feel.part, dt)
         ride(scene, s, trail, front, pieces, dt)
+        clearOf(scene, s, pieces, dt)
         dance(scene, s, pieces, feel.energy, feel.part, dt)
         wall(scene, at, dt)
         strings(scene, dt)
@@ -405,16 +406,17 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         if (s.piece != shotPiece) {
             shotPiece = s.piece
             if (words || at.piece.funnel != null) { shot = Shot.Side; shotSince = hand.beat }
+            // A loop is seen whole, from outside, or it is not seen at all.
+            else if (at.piece.name == "loop") { shot = Shot.Orbit; shotSince = hand.beat - 4 }
             else if (hand.beat - shotSince >= 8) {
                 shots++
                 val hoop = at.piece.parts.any { it.kind == Part3.Kind.Hoop }
                 val zigzag = at.piece.tiles.any { it.face != null }
                 val some = when {
                     abs(at.piece.turn) > 4f -> arrayOf(Shot.Orbit, Shot.Above, Shot.Drone)
-                    at.piece.name == "loop" -> arrayOf(Shot.Orbit, Shot.Drone, Shot.Side)
                     hoop -> arrayOf(Shot.Drone, Shot.Front, Shot.Side)
                     zigzag -> arrayOf(Shot.Drone, Shot.Above)
-                    at.piece.name == "tiles" -> arrayOf(Shot.Side, Shot.Front)
+                    at.piece.name == "tiles" -> arrayOf(Shot.Front, Shot.Orbit, Shot.Side)
                     else -> arrayOf(Shot.Drone, Shot.Side, Shot.Orbit, Shot.Drone, Shot.Front)
                 }
                 shot = some[shots % some.size]
@@ -430,7 +432,8 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             Shot.Drone -> { val u = trail.tangent.cross(trail.left); Triple(trail.at + u * 0.19f, mix(s.at, front.at, 0.75f) + u * 0.02f, mix(up, u, if (at.piece.name == "loop") 1f else 0.5f)) }
             Shot.Orbit -> {
                 val c = if (at.piece.name == "loop") at.place(at.piece.spans[0].p[at.piece.spans[0].p.size / 2]) + V(0f, 0f, -0.15f) else s.at
-                Triple(c + V(cos(drift) * 1.25f, sin(drift) * 1.25f, 0.55f), mix(c, s.at, 0.5f), up)
+                val far = if (at.piece.name == "loop") 1.65f else 1.25f
+                Triple(c + V(cos(drift) * far, sin(drift) * far, 0.55f), mix(c, s.at, 0.5f), up)
             }
             Shot.Above -> Triple(s.at + V(cos(drift * 0.5f) * 0.45f, sin(drift * 0.5f) * 0.45f, 1.65f), s.at, up)
             Shot.Front -> Triple(front.at + front.tangent * 0.55f + front.left * 0.30f + up * 0.32f, s.at, up)
@@ -459,10 +462,10 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         wallMuch += ((if (line != null) 1f else 0f) - wallMuch) * (1 - exp(-dt / 0.10f))
         if (line != null) { scene.wallText = line.picture; scene.wallSung = line.sung(at) }
         scene.wallMuch = wallMuch
-        // Where the upper part of the view meets the wall.
+        // Where the upper part of the view meets the wall, to the right of the song's title.
         val f = (scene.look - scene.eye).unit()
         val right = f.cross(scene.up).unit()
-        val d = (f + right.cross(f) * (scene.wide * 0.44f) + right * (scene.wide * 0.16f)).unit()
+        val d = (f + right.cross(f) * (scene.wide * 0.40f) + right * (scene.wide * 0.42f)).unit()
         val o = scene.eye - scene.middle
         val a = d.x * d.x + d.y * d.y + 1e-4f
         val b = o.x * d.x + o.y * d.y
@@ -474,10 +477,10 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         scene.wallTurn = wallTurn.to(turn, dt)
         scene.wallHigh = wallHigh.to(scene.eye.z + (d.z * t).coerceIn(-2.2f, 2.0f), dt)
         // As large in the picture however near the wall is: a little over half its width.
-        scene.wallSize = wallSize.to(t * scene.wide * 16 / 9 * 0.60f, dt)
+        scene.wallSize = wallSize.to(t * scene.wide * 16 / 9 * 0.54f, dt)
         // Paint that shows: the colour that stands against the track's, bright.
         val c = lightOf(shades.side(1))
-        for (j in 0..2) scene.paint[j] = min(1f, sqrt(c[j]) * 0.85f + 0.22f)
+        for (j in 0..2) scene.paint[j] = min(1f, sqrt(c[j]) * 0.66f + 0.36f)
     }
 
     private val plucked = FloatArray(6)
@@ -508,6 +511,17 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
 
     private val lean = Follow(0.20f)
     private val pan = Follow(0.7f)
+
+    private val lift = Follow(0.28f)
+
+    /** Keeps the eye from being run into by track. */
+    private fun clearOf(scene: Scene, s: Sample, pieces: List<Placed>, dt: Float) {
+        var least = 1f
+        for (p in pieces) for (q in p.rough) { val d = (q + V(0f, 0f, 0.02f) - scene.eye).length; if (d < least) least = d }
+        // Up and over whatever is in the way, well before it is reached. The track right behind the marble does not count for the drone, which rides over it.
+        val want = if (shot == Shot.Drone && !s.flying) 0.17f else 0.46f
+        scene.eye += V(0f, 0f, 1f) * lift.to(max(0f, want - least) * 1.5f, dt)
+    }
 
     /**
      * Lets the eye move to the music, on top of where the shot has it: the least push on the kick, a lean to one side and the other from beat to beat, a slow
@@ -594,13 +608,13 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             val n = if (s.flying) 16 else 7
             repeat(n) {
                 val go = V(chance.nextGaussian().toFloat(), chance.nextGaussian().toFloat(), abs(chance.nextGaussian().toFloat()) + 0.6f) * 0.45f + s.tangent * (0.25f * s.speed)
-                flying.addLast(Spark(ball + V(0f, 0f, -0.05f), go, c, time, 0.25f + 0.35f * chance.nextFloat(), 0.008f + 0.006f * chance.nextFloat()))
+                flying.addLast(Spark(ball + V(0f, 0f, -0.05f), go, c, time, 0.18f + 0.30f * chance.nextFloat(), 0.0035f + 0.0035f * chance.nextFloat()))
             }
         }
         // Laid close enough to be one line of light.
         val from = trailFrom ?: ball
-        val steps = ((ball - from).length / 0.012f).toInt().coerceIn(1, 6)
-        for (i in 1..steps) flying.addLast(Spark(mix(from, ball, i.toFloat() / steps), V(0f, 0f, 0f), c, time - dt * (1 - i.toFloat() / steps), 0.26f, 0.022f))
+        val steps = ((ball - from).length / 0.007f).toInt().coerceIn(1, 9)
+        for (i in 1..steps) flying.addLast(Spark(mix(from, ball, i.toFloat() / steps), V(0f, 0f, 0f), c, time - dt * (1 - i.toFloat() / steps), 0.30f, 0.034f))
         trailFrom = ball
         while (flying.size > Scene.SPARKS || flying.isNotEmpty() && time - flying.first().born > 1f) flying.removeFirst()
         var n = 0
@@ -625,7 +639,6 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
     private val bright = FloatArray(256)
     private val where = arrayOfNulls<V>(256)
     private val which = IntArray(256)
-    private val blend = FloatArray(3)
 
     /** The far rail, four places to a block: how high it is to stand there, and when the marble came by. */
     private val railTo = FloatArray(Scene.RING * Scene.RAIL)
@@ -696,14 +709,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
                 val k = zone % Scene.RING
                 val lit = zone < lastZone && litZone[k] == zone
                 // One colour to a bar of the song, the palette's in their order, so that blocks that sound together look together.
-                // Over the last beats of a bar it goes over into the next.
-                val place = (p.on.getOrElse(i) { 0f } + 0.01f - strong) / 4
-                val bar = Math.floor(place.toDouble()).toInt()
-                val over = ((place - bar) * 4 - 2f).coerceIn(0f, 2f) / 2 * 0.30f
-                val one = colour(bar)
-                val two = colour(bar + 1)
-                for (j in 0..2) blend[j] = one[j] + (two[j] - one[j]) * over
-                val c = blend
+                val c = colour(Math.floor(((p.on.getOrElse(i) { 0f } + 0.01f - strong) / 4).toDouble()).toInt())
                 // Waiting for the marble it glows darkly, at about a tenth.
                 if (!lit) { for (j in 0..2) z[k * 4 + j] = c[j] * IDLE; z[k * 4 + 3] = 0f; continue }
                 val age = time - litAt[k]
@@ -752,7 +758,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
     private companion object {
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 16.0
-        const val IDLE = 0.10f
+        const val IDLE = 0.07f
 
         /** E A D G B E, as notes. */
         val OPEN = intArrayOf(40, 45, 50, 55, 59, 64)
