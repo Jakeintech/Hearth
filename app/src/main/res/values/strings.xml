@@ -71,6 +71,7 @@
     <string name="now_lyrics_lead">%1$s s early</string>
     <string name="now_intensity">Intensity</string>
     <string name="style_marble">Marble Basic</string>
+    <string name="style_lumen">Lumen</string>
     <string name="style_orbs">Orbs</string>
     <string name="style_still">Still</string>
     <string name="now_backgrounds_hint">Backgrounds</string>

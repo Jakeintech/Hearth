@@ -88,7 +88,8 @@ code that reads one. To take it away:
   *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble Basic* (a red
   and white marble runs down a wall of glass tubes and lights one with every beat, in the shades of the cover, with
   the lyrics beside it when they are on; with `--audio-reactive` it finds the beat of the real music, without it a
-  steady pulse) or *Still*. Down on this tab sets how intensely everything moves. The
+  steady pulse), *Lumen* (the same marble in 3D, on an endless run of clear acrylic lit from inside, built for the song
+  as it plays; experimental) or *Still*. Down on this tab sets how intensely everything moves. The
   choice is kept.
 
 **Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the

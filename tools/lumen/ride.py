@@ -11,7 +11,8 @@ import numpy as np
 
 import track as T
 
-ROLL = 0.02            # rolling resistance; a glass ball on acrylic is nearer 0.01, see README
+ROLL = 0.065           # rolling resistance. Glass on acrylic has nearer 0.01; this is as if the groove were lined with something soft, and it
+                       # is what lets a run go on for a whole song without racing away
 SWAY = 5.0             # how fast the sideways swing dies down, 1/s
 SIDE = T.HALF - T.R    # room to each side
 G = T.G

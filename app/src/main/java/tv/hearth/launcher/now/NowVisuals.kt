@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
@@ -51,6 +52,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import tv.hearth.launcher.R
+import tv.hearth.launcher.lumen.Lumen
 
 /** The moving picture behind the full-screen player. Picked from a strip, kept until changed. */
 enum class PlayerStyle(val id: String, @StringRes val label: Int) {
@@ -60,6 +62,7 @@ enum class PlayerStyle(val id: String, @StringRes val label: Int) {
     Spectrum("spectrum", R.string.style_spectrum),
     Orbs("orbs", R.string.style_orbs),
     Marble("marble", R.string.style_marble),
+    Lumen("lumen", R.string.style_lumen),
     Still("still", R.string.style_still);
 
     companion object {
@@ -191,6 +194,11 @@ fun PlayerBackground(
                 contentScale = ContentScale.Crop,
             )
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0x59000000)) })
+            return@Box
+        }
+        if (style == PlayerStyle.Lumen) {
+            if (animated) Lumen(art, seed, pulse, calm, beside && lyrics != null, playing)
+            else Image(painterResource(R.drawable.lumen_still), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             return@Box
         }
         if (style == PlayerStyle.Marble) {

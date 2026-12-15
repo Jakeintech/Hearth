@@ -277,7 +277,7 @@ class HomeNavigationTest {
         assertEquals(tv.hearth.launcher.now.PlayerStyle.Colours, model.playerStyle)
         press(listOf(Key.DirectionRight, Key.DirectionRight))
         assertEquals(tv.hearth.launcher.now.PlayerStyle.Waves, model.playerStyle)
-        press(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionRight, Key.DirectionRight))
+        press(List(5) { Key.DirectionRight })
         assertEquals(tv.hearth.launcher.now.PlayerStyle.Still, model.playerStyle)
         press(listOf(Key.DirectionCenter))
         rule.onNodeWithText("Earth").assertDoesNotExist()

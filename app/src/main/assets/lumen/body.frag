@@ -22,7 +22,8 @@ void main() {
     float facing = max(-dot(d, n), 0.02);
     float f = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
     vec3 r = refract(d, n, 0.671);
-    float side = (vQ.x < 0.0 ? -1.0 : 1.0);
+    // Which wall: the one this point is in; under the floor of the groove, the one the line of sight leans towards.
+    float side = abs(vQ.x) > 0.07 ? sign(vQ.x) : (r.y < 0.0 ? -1.0 : 1.0);
     vec2 s = vec2(side * STRIP.x, STRIP.y);
 
     vec3 sum = vec3(0.0);
@@ -56,5 +57,7 @@ void main() {
     float across = step(0.0, -m.y * side);
     sum += across * f * far * (smoothstep(0.014, 0.004, g.x) * 2.6 + smoothstep(0.005, 0.001, k) * 1.2 + 0.05);
     sum += f * vec3(0.008, 0.009, 0.011);
-    color = vec4(shown(sum), clamp(0.30 + 0.60 * f, 0.0, 1.0));
+    // A rounded face turns away from the eye a little sooner than its triangles do: fade it out before they vanish one by one.
+    float turned = smoothstep(0.02, 0.20, -dot(d, n) + abs(n.x));
+    color = vec4(shown(sum) * turned, clamp(0.30 + 0.60 * f, 0.0, 1.0) * turned);
 }

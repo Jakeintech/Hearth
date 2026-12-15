@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Lumen on its own, without a song: adb shell am start -n tv.hearth.launcher/.lumen.LumenPreview -->
+        <activity android:name=".lumen.LumenPreview" android:exported="true" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+    </application>
+</manifest>

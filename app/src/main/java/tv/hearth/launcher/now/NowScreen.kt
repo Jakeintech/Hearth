@@ -156,7 +156,7 @@ fun NowScreen(
                 Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
             PlayerTab.NowPlaying -> {
-                if (style == PlayerStyle.Marble) {
+                if (style == PlayerStyle.Marble || style == PlayerStyle.Lumen) {
                     MarbleInfo(now, appName, art)
                     // The words down the left, under the title: the run keeps clear of them (see MarbleWorld.beside).
                     if (lyrics != null) Lyrics(now, lyrics, colours, lyricsLead, Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 186.dp).width(344.dp).height(244.dp), small = true)
