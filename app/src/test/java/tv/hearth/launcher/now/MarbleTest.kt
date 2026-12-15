@@ -185,9 +185,45 @@ class MarbleTest {
         }
     }
 
-    @Test fun neighbouringTubes_areRelatedInColour() {
-        val s = course().stops
-        for (j in 1..s.lastIndex) assertTrue((s[j].hue - s[j - 1].hue).mod(360f) in 4f..31f)
+    @Test fun besideWords_theRunStaysToTheRightOfThem_fromTopToBottom() {
+        val parts = listOf(Feel(), Feel(0.9f, Part.Chorus), Feel(0.2f, Part.Quiet), Feel(0.7f))
+        var visible = 0
+        var frames = 0
+        for (seed in 1..12) for (period in doubleArrayOf(0.34, 0.42, 0.5, 0.62, 0.78)) {
+            val w = MarbleWorld(seed, beside = true)
+            var t = 0.0
+            while (t < 70) {
+                w.step(t, 0.033f, BeatGrid(0.13, period, 1f), parts[(t / 14).toInt() % 4])
+                for (j in maxOf(0, w.pad - 14)..w.course.stops.lastIndex) {
+                    val s = w.course.stops[j]
+                    assertTrue("seed $seed period $period at $t: tube $j", w.screenX(s.x - TUBE_HALF_W) > 0.36f * WIDE)
+                    if (w.screenY(s.y) in 0f..1f) { visible++; assertTrue("tube $j runs off to ${w.screenX(s.x) / WIDE}", w.screenX(s.x) < 0.99f * WIDE) }
+                }
+                assertTrue(w.screenX(w.x) / WIDE in 0.4f..0.97f)
+                frames++
+                t += 0.033
+            }
+            for (j in 1..w.course.stops.lastIndex) assertTrue(w.course.stops[j].y > w.course.stops[j - 1].y)
+            assertTrue(w.course.stops.any { it.ride })
+        }
+        assertTrue("${visible / frames} tubes on screen", visible / frames >= 8)
+    }
+
+    @Test fun whenNoWordsCome_theRunTakesTheWholeScreen() {
+        val w = MarbleWorld(4, beside = true)
+        var t = 0.0
+        while (t < 8) { w.step(t, 0.033f, BeatGrid(0.0, 0.5, 1f)); t += 0.033 }
+        w.beside = false
+        var least = 1f
+        var last = w.camX
+        while (t < 40) {
+            w.step(t, 0.033f, BeatGrid(0.0, 0.5, 1f))
+            assertTrue("no jump: ${abs(w.camX - last)}", abs(w.camX - last) < 0.04f)
+            last = w.camX
+            for (s in w.course.stops) if (w.screenY(s.y) in 0.5f..1f) least = minOf(least, w.screenX(s.x) / WIDE)
+            t += 0.033
+        }
+        assertTrue("leftmost $least", least < 0.25f)
     }
 
     @Test fun withNothingHeard_itKeepsGoing() {

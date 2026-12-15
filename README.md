@@ -85,9 +85,10 @@ code that reads one. To take it away:
   Apps that share no queue have no such tab.
 - **Backgrounds:** a strip to choose the moving picture behind the player: *Colours* (a mesh of the
   artwork's own colours with light drifting over it), *Earth* (the bundled photographs, drifting closer),
-  *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble* (a red and white marble
-  runs down a wall of glass tubes and lights one with every beat; with `--audio-reactive` it finds the beat of the
-  real music, without it a steady pulse) or *Still*. Down on this tab sets how intensely everything moves. The
+  *Waves*, *Spectrum*, *Orbs* (glass orbs that drift and knock into each other), *Marble Basic* (a red
+  and white marble runs down a wall of glass tubes and lights one with every beat, in the shades of the cover, with
+  the lyrics beside it when they are on; with `--audio-reactive` it finds the beat of the real music, without it a
+  steady pulse) or *Still*. Down on this tab sets how intensely everything moves. The
   choice is kept.
 
 **Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the

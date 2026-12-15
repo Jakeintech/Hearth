@@ -172,6 +172,8 @@ fun PlayerBackground(
     pulse: Pulse = Pulse.Drawn,
     /** Quieter, for tabs with words on them. */
     calm: Boolean = false,
+    /** Whether lyrics are to stand on the left of the picture, where it can make room for them. */
+    beside: Boolean = false,
     lyrics: List<Lyric>? = null,
     position: () -> Long = { 0L },
 ) {
@@ -192,7 +194,7 @@ fun PlayerBackground(
             return@Box
         }
         if (style == PlayerStyle.Marble) {
-            Marble(colours, seed, animated, pulse, calm, lyrics, playing, position)
+            Marble(art, seed, animated, pulse, calm, beside, lyrics, playing, position)
             return@Box
         }
         HalfRes {

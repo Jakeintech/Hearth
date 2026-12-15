@@ -9,8 +9,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -20,7 +25,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -30,28 +34,23 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import tv.hearth.launcher.R
-
-/** The hue the first tube is lit in: the cover's own, or a cool cyan when the cover has hardly any colour. */
-internal fun firstHue(c: NowColours): Float {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(c.accent.toArgb(), hsv)
-    return if (hsv[1] < 0.22f) 190f else hsv[0]
-}
 
 /** The pictures of the run. Made in Blender by `tools/blender/render_instrument.py`. */
 private class Kit(val wall: ImageBitmap, val tube: ImageBitmap, val lit: ImageBitmap, val glow: ImageBitmap, val marble: ImageBitmap) {
-    private val tints = HashMap<Int, Tint>()
+    private val tints = HashMap<Tone, Tint>()
     private val wires = HashMap<Ride, Wire>()
 
     /**
-     * Filters for a hue, for the lit tube's picture (which holds shares of colour and of white): the tube lit, and the glint
+     * Filters for a colour, for the lit tube's picture (which holds shares of colour and of white): the tube lit, and the glint
      * a lit tube leaves on a dark one beside it. And one for the glow.
      */
     class Tint(val lit: ColorFilter, val glint: ColorFilter, val glow: ColorFilter)
 
-    fun tint(hue: Float): Tint = tints.getOrPut(hue.roundToInt()) {
-        val c = Color.hsl(hue.coerceIn(0f, 360f), 0.95f, 0.56f)
+    fun tint(tone: Tone): Tint = tints.getOrPut(tone) {
+        if (tints.size > 200) tints.clear()
+        val c = Color.hsl(tone.hue.coerceIn(0f, 360f), tone.saturation, tone.lightness)
         fun mix(of: Float, white: Float) = floatArrayOf(of, white, 0f, 0f, 0f)
         val alpha = floatArrayOf(0f, 0f, 0f, 1f, 0f)
         Tint(
@@ -151,7 +150,9 @@ private class Wire(ride: Ride) {
  */
 @Composable
 internal fun Marble(
-    colours: NowColours, seed: Int, animated: Boolean, pulse: Pulse, calm: Boolean,
+    art: Bitmap?, seed: Int, animated: Boolean, pulse: Pulse, calm: Boolean,
+    /** Whether words are to stand on the left; the run then keeps to the rest of the screen. */
+    beside: Boolean = false,
     lyrics: List<Lyric>? = null, playing: Boolean = true, position: () -> Long = { 0L }, modifier: Modifier = Modifier,
 ) {
     val where = rememberUpdatedState(position)
@@ -162,11 +163,20 @@ internal fun Marble(
     val glow = ImageBitmap.imageResource(R.drawable.fx_tubeglow)
     val ball = ImageBitmap.imageResource(R.drawable.fx_marble)
     val kit = remember(wall, tube, lit, glow, ball) { Kit(wall, tube, lit, glow, ball) }
-    val hue = remember(seed) { floatArrayOf(-1f) }
-    if (hue[0] < 0f) hue[0] = firstHue(colours)
+    // Looked up as it is drawn, so the run takes the cover's colours the moment the cover has loaded.
+    val shades = remember(art) { art?.let { shadesOf(sampleOf(it, 40)) } ?: Shades.Pearl }
     val time = rememberTicker(animated, 16)
-    val world = remember(seed, animated) { if (animated) MarbleWorld(seed, firstHue = hue[0]) else MarbleWorld.preview(seed, hue[0]) }
+    // Room is made for the words from the start of a song, and given up if none have come after a while. Should they come later
+    // still, or be switched on, the run starts again beside them: a tube never moves, so it could not make way.
+    var starts by remember(seed) { mutableIntStateOf(0) }
+    var narrow by remember(seed) { mutableStateOf(beside) }
+    LaunchedEffect(seed, beside, track != null) {
+        if (beside && !narrow) { narrow = true; starts++ }
+        if (beside && track == null) { delay(WAIT_FOR_WORDS); narrow = false } else if (!beside) narrow = false
+    }
+    val world = remember(seed, animated, starts) { if (animated) MarbleWorld(seed, beside = narrow) else MarbleWorld.preview(seed) }
     world.words = track
+    if (animated && world.beside != narrow) world.beside = narrow
     if (animated) {
         DisposableEffect(pulse) {
             pulse.follow(true)
@@ -194,7 +204,7 @@ internal fun Marble(
                 Log.d("HearthSync", "land pad=${world.pad} up=${(now * 1000).toLong()} off=${off?.roundToInt()} period=${grid?.period} sure=${grid?.sure} part=${pulse.feel.part} energy=${pulse.feel.energy} ride=${world.course.stops[world.pad].ride}")
             }
         }
-        scene(world, kit)
+        scene(world, kit, shades)
         // Behind a page of words, the run steps back.
         if (calm) drawRect(Color(0x99101113))
     }
@@ -209,7 +219,8 @@ private fun DrawScope.put(picture: ImageBitmap, x: Float, y: Float, w: Float, h:
     )
 }
 
-private fun DrawScope.scene(world: MarbleWorld, kit: Kit) {
+private fun DrawScope.scene(world: MarbleWorld, kit: Kit, shades: Shades) {
+    fun tint(s: Stop) = kit.tint(shades.tone(s.row, s.place, when (s.part) { Part.Quiet -> 0f; Part.Normal -> 0.5f; Part.Chorus -> 1f }))
     val h = size.height
     val shift = (size.width - WIDE * h) / 2
     val unit = h * world.zoom
@@ -228,7 +239,7 @@ private fun DrawScope.scene(world: MarbleWorld, kit: Kit) {
         if (light <= 0.02f) continue
         val s = stops[j]
         val most = if (s.part == Part.Chorus) 0.23f else 0.18f
-        put(kit.glow, sx(s.x), sy(s.y), GLOW_W * unit, GLOW_H * unit, light * most + 0.22f * world.flash(j), kit.tint(s.hue).glow, BlendMode.Plus)
+        put(kit.glow, sx(s.x), sy(s.y), GLOW_W * unit, GLOW_H * unit, light * most + 0.22f * world.flash(j), tint(s).glow, BlendMode.Plus)
     }
     // The lowest first: each tube's open end comes towards us, over the back of the next one down.
     for (j in end downTo first) {
@@ -237,7 +248,7 @@ private fun DrawScope.scene(world: MarbleWorld, kit: Kit) {
         val y = sy(s.y)
         val light = world.light(j)
         if (light < 0.995f) put(kit.tube, x, y, TUBE_W * unit, TUBE_H * unit)
-        if (light > 0.01f) put(kit.lit, x, y, TUBE_W * unit, TUBE_H * unit, light, kit.tint(s.hue).lit)
+        if (light > 0.01f) put(kit.lit, x, y, TUBE_W * unit, TUBE_H * unit, light, tint(s).lit)
         if (j > world.pad) {
             // The nearest lit tube shows in the side of a dark one.
             var near = 0f
@@ -247,7 +258,7 @@ private fun DrawScope.scene(world: MarbleWorld, kit: Kit) {
                 val shine = world.light(k) * (1f - away / GLINT)
                 if (shine > near) { near = shine; from = k }
             }
-            if (from >= 0) put(kit.lit, x, y, TUBE_W * unit, TUBE_H * unit, 0.45f * near, kit.tint(stops[from].hue).glint, BlendMode.Plus)
+            if (from >= 0) put(kit.lit, x, y, TUBE_W * unit, TUBE_H * unit, 0.45f * near, tint(stops[from]).glint, BlendMode.Plus)
         }
     }
     // The wires stand off the wall, in front of the tubes they join.
@@ -274,6 +285,9 @@ private const val GLOW_W = 600f / 1080f
 private const val GLOW_H = 552f / 1080f
 private const val MARBLE_CELL = 87.5f / 84f
 private const val FRAMES = 48
+
+/** How long to keep room for words that have not come, in milliseconds. */
+private const val WAIT_FOR_WORDS = 8_000L
 
 /** How near a lit tube must be to show in a dark one. */
 private const val GLINT = 0.36f

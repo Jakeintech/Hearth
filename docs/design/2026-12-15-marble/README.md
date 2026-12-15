@@ -1,7 +1,9 @@
-# The Marble background
+# Marble Basic
+
+The background called *Marble Basic* in the player. (*Marble Run*, with more kinds of track, is a later idea.)
 
 A red and white marble runs down a graphite wall of glass tubes, lands on one with every beat and lights it. Nothing
-else is drawn: no dust, rings, notes, halo or words. The references are marble-run music videos: parallel dark tubes
+else is drawn: no dust, rings, notes or halo. With lyrics on, the words stand in a column of their own on the left. The references are marble-run music videos: parallel dark tubes
 that light up in a run of related colours, thin two-rail wires, one marble.
 
 ## The picture
@@ -14,12 +16,26 @@ Sizes are shares of the screen's height (H) or width (W).
 | Marble | 0.078H |
 | Wall | `#3C3E40` above the middle to `#252729` at the edges, with a grain too fine to see that stops banding |
 | Lit tube | full when struck, half after 5 beats, dark after 9 |
-| Colour | starts at the cover's hue; each tube 16 degrees on, 8 in a quiet passage, 25 in a chorus |
+| Colour | the cover's own, see below |
 | Wire | two rails 0.044H apart, clamped to both tubes, one to a row |
 
 Rows run left (3 to 6 tubes, the last one reached by a wire) and back right (2 or 3). Over time the run drifts left, so
 what has been played leaves up and to the right, away from the title card. The camera may not let a tube behind the card:
 `MarbleWorld.TITLE_*` is that corner, and `NowScreen.MarbleInfo` must stay inside it.
+
+### Colour
+
+`shadesOf` finds up to three hues in the cover. A hue counts only if its share is at least a sixth of the strongest one's, so dark
+leaves under an orange sky do not bring green. Each row of tubes is one of those hues walked 17 degrees to either side, lighter
+towards yellow and deeper away from it: variations on one colour. Every other row is the strongest hue, and the rows between take
+the others, which is where the contrast comes from. Oranges and golds stop at gold, because past it lies olive. A quiet passage is
+deeper, a chorus brighter. A cover with no colour lights the tubes in pearl.
+
+### Words
+
+With lyrics on, the left 36% of the screen belongs to the title and the words from top to bottom. The run then stays between two
+walls (`Course.room`) and no longer drifts. Room is kept from the start of a song; if no words come in 8 seconds the run takes the
+whole screen. The size of the words follows the length of the line.
 
 Wires follow the song (`Course.wire`): shorter and steeper when it is fast, longer and gentler when it is slow, drawn out in
 a quiet passage, biggest in a chorus.
@@ -31,7 +47,7 @@ is missed; the old 20 captures a second could not place a beat better than 50 ms
 `BeatClock` finds the tempo and the place of the beat, and `BeatHand` counts beats smoothly from there. The course is laid in
 beats, so the marble is on time whenever the hand is.
 
-With lyrics, quick words add landings on the half beat. They are not shown.
+With lyrics, quick words add landings on the half beat.
 
 ### Measured on the TV, 2026-12-15
 

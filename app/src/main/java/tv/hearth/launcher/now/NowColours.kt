@@ -60,8 +60,11 @@ fun coloursOf(pixels: IntArray): NowColours {
     val order = (0 until BUCKETS).filter { weight[it] > 0f }.sortedByDescending { weight[it] }
     val first = order.first()
     val picked = mutableListOf(first)
+    // Only hues a fair share of the cover is made of; see [shadesOf].
+    val solid = shadesOf(pixels).hues
     for (candidate in order.drop(1)) {
         if (picked.size == 3) break
+        if (solid.none { hueGap(it, hueOf(candidate)) < 25f }) continue
         if (picked.all { hueGap(hueOf(candidate), hueOf(it)) >= 28f }) picked += candidate
     }
     // Fewer hues than three: lean on the strongest one, turned a little, so the trio still has range.
@@ -76,6 +79,77 @@ fun coloursOf(pixels: IntArray): NowColours {
     android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
     val deep = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], min(hsv[1], 0.8f), 0.28f)))
     return NowColours(accent, second, third, deep)
+}
+
+/** A light's colour: hue in degrees, saturation and lightness 0 to 1. */
+internal data class Tone(val hue: Float, val saturation: Float, val lightness: Float)
+
+/**
+ * The cover's colours as families of shades, strongest first. Each family is one hue the cover really has. [tone] walks
+ * through a family's neighbours on the colour wheel, lighter one way and deeper the other, so that a row of lights is
+ * variations on one colour; going from row to row brings in the cover's other hues, which is where the contrast comes from.
+ */
+internal class Shades(private val families: List<Pair<Float, Float>>) {
+    /** The colour at [place] (0 to 1) along row [row]. [lively] from 0 to 1 takes it from deep to bright. */
+    fun tone(row: Int, place: Float, lively: Float = 0.5f): Tone {
+        val (own, saturation) = families[if (row.mod(2) == 0 || families.size == 1) 0 else 1 + (row / 2).mod(families.size - 1)]
+        // Back and forth from row to row, so a row starts in the shade the one before it of the same family ended in.
+        val along = (if ((row / 2).mod(2) == 0) place else 1 - place) * 2 - 1
+        if (saturation < GREY) return Tone(own, saturation, 0.74f + 0.08f * along + 0.06f * lively)
+        // Past gold lies olive, which no sunset has: an orange or a gold takes its shades from the red side instead.
+        val hue = if (own in 10f..GOLD + 12f) min(own, GOLD - SPREAD) else own
+        // Towards yellow is towards light, and away from it towards depth: the way shades of one colour lie in daylight.
+        val bright = if (gapTo(hue + SPREAD, 60f) < gapTo(hue - SPREAD, 60f)) along else -along
+        return Tone((hue + SPREAD * along).mod(360f), saturation, (0.50f + 0.07f * bright + 0.08f * lively).coerceIn(0.4f, 0.68f))
+    }
+
+    val hues get() = families.map { it.first }
+
+    companion object {
+        /** How far a row strays to each side of its hue, in degrees. */
+        const val SPREAD = 17f
+        private const val GREY = 0.2f
+        private const val GOLD = 43f
+
+        /** A cover with no colour in it: pearl, a little cool and a little warm. */
+        val Pearl = Shades(listOf(222f to 0.14f, 36f to 0.10f))
+
+        private fun gapTo(a: Float, b: Float) = hueGap(a.mod(360f), b)
+    }
+}
+
+/**
+ * Finds the hues a cover is made of. Pixels vote as in [coloursOf], but a hue counts only if a fair share of the cover is
+ * that colour: a few dark leaves at the foot of an orange sky do not make green one of its colours.
+ */
+internal fun shadesOf(pixels: IntArray): Shades {
+    val votes = FloatArray(72)
+    val colourful = FloatArray(72)
+    val hsv = FloatArray(3)
+    for (pixel in pixels) {
+        android.graphics.Color.colorToHSV(pixel, hsv)
+        val w = hsv[1] * hsv[1] * hsv[2] * hsv[2]
+        if (w < 0.008f) continue
+        val at = (hsv[0] / 5f).toInt().coerceIn(0, 71)
+        votes[at] += w
+        colourful[at] += w * hsv[1]
+    }
+    if (votes.sum() < pixels.size * 0.01f) return Shades.Pearl
+    fun around(at: Int, of: FloatArray, reach: Int = 3): Float { var sum = 0f; for (k in -reach..reach) sum += of[(at + k).mod(72)]; return sum }
+    val order = (0 until 72).sortedByDescending { around(it, votes) }
+    val most = around(order.first(), votes)
+    val picked = ArrayList<Pair<Float, Float>>()
+    for (at in order) {
+        val share = around(at, votes)
+        if (picked.size == 3 || share < 0.16f * most) break
+        var turn = 0f
+        for (k in -3..3) turn += k * votes[(at + k).mod(72)]
+        val hue = ((at + 0.5f + turn / share) * 5f).mod(360f)
+        if (picked.any { hueGap(it.first, hue) < 38f }) continue
+        // As colourful as the cover is, and a little more: it is light, not paint.
+        picked += hue to (0.28f + around(at, colourful) / share).coerceIn(0.66f, 0.96f)
+    }
+    return Shades(picked)
 }
 
 private fun hueGap(a: Float, b: Float): Float = abs(a - b).let { if (it > 180f) 360f - it else it }

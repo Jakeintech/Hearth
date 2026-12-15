@@ -30,8 +30,11 @@ internal const val MARBLE_RADIUS = 0.0389f
 private const val TOUCH_X = 0.012f
 private const val TOUCH_Y = -0.098f
 
-/** One tube of the run. The marble lands on it at [beat], [beats] after the one before, over a wire when [ride]. */
-internal class Stop(val x: Float, val y: Float, val beat: Double, val beats: Float, val ride: Boolean, val hue: Float, val part: Part) {
+/**
+ * One tube of the run. The marble lands on it at [beat], [beats] after the one before, over a wire when [ride]. Its colour comes
+ * from its [row] and its [place] along it, 0 to 1 (see [Shades]).
+ */
+internal class Stop(val x: Float, val y: Float, val beat: Double, val beats: Float, val ride: Boolean, val row: Int, val place: Float, val part: Part) {
     val touchX get() = x + TOUCH_X
     val touchY get() = y + TOUCH_Y
 }
@@ -85,14 +88,17 @@ internal class Ride(val ax: Float, val ay: Float, val bx: Float, val by: Float) 
  * of the title.
  * The music sets the spacing and the wires. A tube never moves once it is laid.
  */
-internal class Course(private val seed: Int, firstHue: Float = 190f) {
+internal class Course(private val seed: Int) {
     val stops = ArrayList<Stop>()
     private val rides = HashMap<Int, Ride>()
 
     /** Which way the row runs (-1 is left), and how many tubes it still has to come. */
     private var way = -1
     private var left = 4
-    private var hue = firstHue
+    private var row = 0
+
+    /** Set while words stand to the left: the run then stays between 0 and this, and does not drift. */
+    var room: Float? = null
     private var laid = 0
     private var wired = false
     private var lastPart = Part.Normal
@@ -101,7 +107,7 @@ internal class Course(private val seed: Int, firstHue: Float = 190f) {
     private var opening = false
 
     init {
-        stops.add(Stop(0f, 0f, 0.0, 1f, false, hue, Part.Normal))
+        stops.add(Stop(0f, 0f, 0.0, 1f, false, 0, 0f, Part.Normal))
     }
 
     private fun noise(i: Int, k: Int): Float {
@@ -124,10 +130,16 @@ internal class Course(private val seed: Int, firstHue: Float = 190f) {
         val last = stops.last()
         if (feel.part == Part.Chorus && lastPart != Part.Chorus) opening = true
         lastPart = feel.part
+        val between = last.beat % 1.0 != 0.0
+        val walls = room
+        val stride = step(period).first
         // A chorus opens with a big wire, so a row to the right is cut short for it (but not to a single tube).
-        val turn = left <= 0 || opening && way > 0 && laid >= 2
+        val turn = if (walls == null) left <= 0 || opening && way > 0 && laid >= 2
+        else if (way > 0) last.x + 0.95f * min(stride, WIDE * 0.120f) > walls || opening && last.x > 0.6f * walls
+        else last.x < 0.6f * stride
         if (turn) {
             way = -way
+            row++
             // A row and its wire fit the screen with room to spare: slow music takes longer steps, so it gets fewer.
             left = if (way < 0) (1 + (ROW - wire(feel, period).first) / step(period).first).toInt().coerceIn(3, 6)
             else if (feel.part == Part.Normal) 2 + (noise(n, 1) * 2).toInt() else 2
@@ -136,10 +148,11 @@ internal class Course(private val seed: Int, firstHue: Float = 190f) {
         }
         val lift = opening && way < 0
         // Wires run down and to the left, where nothing stands in front of them: one to a row, at its end, or at the
-        // start of a chorus.
+        // start of a chorus. Between walls it takes the marble the rest of the way to the left one.
+        val reach = wire(feel, period).first
+        val due = if (walls == null) left == 1 && !wired else last.x in 0.65f * reach..1.3f * reach
         // After a landing between beats the next is on the beat again, whatever else is wanted there.
-        val between = last.beat % 1.0 != 0.0
-        val ride = !between && way < 0 && (lift || left == 1 && !wired)
+        val ride = !between && way < 0 && (lift && (walls == null || last.x > 0.65f * reach) || due)
         if (ride) wired = true
         if (ride) opening = false
         val half = between || period >= 0.42f && !ride && !turn && sung(last.beat + 0.5)
@@ -152,7 +165,7 @@ internal class Course(private val seed: Int, firstHue: Float = 190f) {
         var dy: Float
         if (ride) {
             val (run, drop) = wire(feel, period)
-            dx = run
+            dx = if (walls == null) run else if (last.x < 1.3f * run) last.x else min(run, last.x)
             dy = drop
         } else {
             val (run, drop) = step(beats * period)
@@ -162,16 +175,16 @@ internal class Course(private val seed: Int, firstHue: Float = 190f) {
             // Turning without a wire: straight down on to the start of the next row.
             if (turn && way < 0) { dx = 0f; dy = 0.15f }
         }
+        fun at(dx: Float) = if (walls == null) last.x + way * dx else (last.x + way * dx).coerceAtLeast(0f)
         // Keep clear of the tubes already there: a little further along, and if that does not do it, further down.
         var tries = 0
-        while (tries < 24 && !clear(last.x + way * dx, last.y + dy)) {
+        while (tries < 24 && !clear(at(dx), last.y + dy)) {
             if (turn && way < 0 && !ride || tries % 2 == 1) dy += 0.012f else dx += 0.01f
             tries++
         }
-        hue = (hue + when (feel.part) { Part.Quiet -> 8f; Part.Normal -> 16f; Part.Chorus -> 25f } * (beats.coerceAtMost(1f))) % 360f
-        stops.add(Stop(last.x + way * dx, last.y + dy, last.beat + beats, beats, ride, hue, feel.part))
-        left--
         laid++
+        stops.add(Stop(at(dx), last.y + dy, last.beat + beats, beats, ride, row, ((laid - 1) / 4f).coerceAtMost(1f), feel.part))
+        left--
     }
 
     /** Whether a tube at [x], [y] stays off the tubes laid lately. Side by side they may nearly touch, as in a rack. */
@@ -236,8 +249,15 @@ private class Glide(private val half: Float) {
  * The run in motion: the marble on its course, the lit tubes and the camera. The marble leaves each tube and reaches
  * the next exactly on the beats they were laid for, so being on time is only a matter of [BeatHand] being right.
  */
-internal class MarbleWorld(seed: Int, var words: WordTrack? = null, firstHue: Float = 190f) {
-    val course = Course(seed, firstHue)
+internal class MarbleWorld(seed: Int, var words: WordTrack? = null, beside: Boolean = false) {
+    val course = Course(seed)
+
+    /** Whether the left of the screen, from top to bottom, is kept for words. It can be given back at any time. */
+    var beside = beside
+        set(value) { field = value; course.room = if (value) ROOM else null }
+
+    init { this.beside = beside }
+
     val hand = BeatHand()
 
     /** The tube the marble last landed on, and how far it is to the next, 0 to 1. */
@@ -369,6 +389,14 @@ internal class MarbleWorld(seed: Int, var words: WordTrack? = null, firstHue: Fl
         if (started) glideY.to(wantY, dt) else glideY.set(wantY)
         camY = glideY.at
 
+        if (beside) {
+            // The run stays between its walls, so the camera only goes down; the left wall keeps its place at any zoom.
+            val still = -TUBE_HALF_W + (WIDE / 2 - TITLE_RIGHT) / zoom
+            glideX.set(still)
+            camX = still
+            return
+        }
+
         var sum = 0f
         for (k in 0..5) sum += along(hand.beat + k) { it.x } / 6
         // The middle of what is coming a little left of centre; the marble itself never near an edge.
@@ -406,6 +434,9 @@ internal class MarbleWorld(seed: Int, var words: WordTrack? = null, firstHue: Fl
         /** Where the camera aims to keep them, so that it has room to slow down. */
         private const val TITLE_RIGHT = 0.385f * WIDE
 
+        /** How far apart the first and last tubes of a row may be beside the words: all of each on the screen. */
+        const val ROOM = WIDE - TITLE_RIGHT - 2 * TUBE_HALF_W - 0.01f
+
         /** How far below the title a tube has to be in place already, and how far left it may stand for each step lower. */
         private const val HEAD_START = 0.08f
         private const val PAN = 2.4f
@@ -418,7 +449,7 @@ internal class MarbleWorld(seed: Int, var words: WordTrack? = null, firstHue: Fl
         private const val GONE = 9f
 
         /** A world some way into a tune, for a still picture. */
-        fun preview(seed: Int, firstHue: Float = 190f): MarbleWorld = MarbleWorld(seed, null, firstHue).also { w ->
+        fun preview(seed: Int): MarbleWorld = MarbleWorld(seed).also { w ->
             repeat(260) { w.step(it * 0.02, 0.02f) }
         }
     }

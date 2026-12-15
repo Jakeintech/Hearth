@@ -130,7 +130,7 @@ fun NowScreen(
         label = stringResource(R.string.now_playing, now.title),
     ) {
         PlayerBackground(style, art, photo, seed, now.playing, animated = true, colours = colours, pulse = pulse, calm = tab != PlayerTab.NowPlaying,
-            lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) + lyricsLead })
+            beside = lyricsOn, lyrics = lyrics, position = { heardPositionAt(now.positionMillis, now.updatedAt, now.speed, now.playing, now.durationMillis, SystemClock.elapsedRealtime()) })
         when (tab) {
             PlayerTab.Backgrounds -> {
                 Tile(colours, 28.dp, fade.align(Alignment.TopEnd).padding(top = 70.dp, end = 34.dp).width(214.dp)) {
@@ -156,7 +156,11 @@ fun NowScreen(
                 Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
             PlayerTab.NowPlaying -> {
-                if (style == PlayerStyle.Marble) MarbleInfo(now, appName, art) else InfoPage(now, appName, art, seed, colours, pulse)
+                if (style == PlayerStyle.Marble) {
+                    MarbleInfo(now, appName, art)
+                    // The words down the left, under the title: the run keeps clear of them (see MarbleWorld.beside).
+                    if (lyrics != null) Lyrics(now, lyrics, colours, lyricsLead, Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 186.dp).width(344.dp).height(244.dp), small = true)
+                } else InfoPage(now, appName, art, seed, colours, pulse)
                 Transport(now, colours, fade.align(Alignment.BottomCenter))
             }
         }
@@ -467,7 +471,9 @@ private fun BoxScope.LyricsPage(now: NowPlaying, art: Bitmap?, lyrics: List<Lyri
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
-private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lead: Int, modifier: Modifier) {
+private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lead: Int, modifier: Modifier, small: Boolean = false) {
+    // Beside a picture the words take a narrow column, at a size still read from a sofa.
+    val scale = if (small) 0.6f else 1f
     var index by remember(lines) { mutableIntStateOf(-1) }
     var position by remember(lines) { mutableLongStateOf(0L) }
     // Wake often while a line is being sung, so the words light on time; the line changes on its own beat.
@@ -485,7 +491,8 @@ private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lea
         }
     }
     androidx.compose.animation.AnimatedContent(
-        targetState = index, modifier = modifier.clipToBounds(), label = "line",
+        // Small, the words stand in from the edges, so that their glow is not cut off there.
+        targetState = index, modifier = modifier.clipToBounds().then(if (small) Modifier.padding(horizontal = 22.dp, vertical = 20.dp) else Modifier), label = "line",
         transitionSpec = {
             (androidx.compose.animation.slideInVertically(tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 5 } +
                 androidx.compose.animation.fadeIn(tween(420)) +
@@ -497,24 +504,24 @@ private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lea
             val line = lines.getOrNull(at)
             val text = line?.text.orEmpty()
             if (line == null) {
-                BasicText("\u266A", style = LyricStyle(54.sp).copy(color = Color(0x66FFFFFF)))
+                BasicText("\u266A", style = LyricStyle(54.sp * scale).copy(color = Color(0x66FFFFFF)))
             } else if (text.isEmpty()) {
-                BasicText("\u266A \u266A \u266A", style = LyricStyle(54.sp).copy(color = Color(0x80FFFFFF)))
+                BasicText("\u266A \u266A \u266A", style = LyricStyle(54.sp * scale).copy(color = Color(0x80FFFFFF)))
             } else {
                 val words = text.split(' ').filter { it.isNotBlank() }
                 val starts = remember(line) { wordStarts(words, line.atMillis, lines.getOrNull(at + 1)?.atMillis) }
-                val size = when { text.length > 70 -> 36.sp; text.length > 44 -> 44.sp; else -> 54.sp }
+                val size = when { text.length > 70 -> 36.sp; text.length > 44 -> 44.sp; else -> 54.sp } * scale
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(size.value.dp * 0.28f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     words.forEachIndexed { n, word ->
                         val lit by animateFloatAsState(if (position >= starts[n]) 1f else 0f, tween(220), label = "word")
                         // Sung words go white and glow in the cover's colour; the rest wait, tinted by it.
-                        val waiting = androidx.compose.ui.graphics.lerp(colours.second, Color.White, 0.35f).copy(alpha = 0.5f)
+                        val waiting = androidx.compose.ui.graphics.lerp(if (small) colours.accent else colours.second, Color.White, if (small) 0.45f else 0.35f).copy(alpha = 0.5f)
                         BasicText(
                             word,
                             Modifier.graphicsLayer { val pop = 1f + 0.035f * lit; scaleX = pop; scaleY = pop; transformOrigin = TransformOrigin(0.5f, 1f) },
                             style = LyricStyle(size).copy(
                                 color = androidx.compose.ui.graphics.lerp(waiting, Color.White, lit),
-                                shadow = androidx.compose.ui.graphics.Shadow(colours.accent.copy(alpha = 0.85f * lit), Offset.Zero, 26f * lit),
+                                shadow = androidx.compose.ui.graphics.Shadow(colours.accent.copy(alpha = (if (small) 0.6f else 0.85f) * lit), Offset.Zero, 26f * scale * lit),
                             ),
                         )
                     }
@@ -524,7 +531,7 @@ private fun Lyrics(now: NowPlaying, lines: List<Lyric>, colours: NowColours, lea
             lines.drop(at + 1).take(2).forEachIndexed { n, next ->
                 BasicText(
                     next.text.ifEmpty { "\u266A" },
-                    style = LyricStyle(if (n == 0) 26.sp else 22.sp).copy(color = Color.White.copy(alpha = if (n == 0) 0.58f else 0.32f), fontWeight = androidx.compose.ui.text.font.FontWeight.W700),
+                    style = LyricStyle((if (n == 0) 26.sp else 22.sp) * (if (small) 0.7f else 1f)).copy(color = Color.White.copy(alpha = if (n == 0) 0.58f else 0.32f), fontWeight = androidx.compose.ui.text.font.FontWeight.W700),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
