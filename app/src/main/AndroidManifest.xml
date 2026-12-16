@@ -69,6 +69,16 @@
                 android:resource="@xml/home_key_service" />
         </service>
 
+        <!-- Keeps the two services around it alive over a restart on TCL's TVs: see BootPassService. -->
+        <service
+            android:name=".home.BootPassService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TV_INPUT">
+            <intent-filter>
+                <action android:name="android.media.tv.TvInputService" />
+            </intent-filter>
+        </service>
+
         <!-- What is playing. Android gives that only to a notification listener, so this is one, and it
              asks to be sent no notifications. The owner has to allow it before it does anything. -->
         <service

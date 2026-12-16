@@ -8,10 +8,15 @@
 - Open Hearth once before enabling the service; a never-opened app is not bound.
 - **After a reboot: blocked.** TCL's `TclAppBoot` refuses to bind the service
   (`callee_does't_have_OP_AUTO_START_permission`). `appops set ... AUTO_START allow` is accepted
-  and is reset to `ignore` at the next boot. Not solved yet.
+  and is reset to `ignore` at the next boot.
+- **What gets past it:** the firmware lets through every service of an app that declares a TV input
+  service guarded by `BIND_TV_INPUT`. It makes that list at boot and when an app is installed. So Hearth
+  declares one, `BootPassService`, with no description file, which keeps it out of the TV's inputs.
+  Seen 2026-12-16 with `AUTO_START` at `ignore` and Hearth not running: the now-playing service was
+  refused, the list was made again after the install, and 70 ms later the same request started it. The
+  Home button service followed. A real restart is still to be tried.
 - TCL's power-on app setting (`boot_app_mode` / `boot_app_componentname`): ignored on this firmware.
-- The firmware's auto-start manager lets through packages that declare a TV input service (seen in
-  its code, not tried). Disabling the Google launcher alone does not work (`setupwraith`'s recovery screen
+- Disabling the Google launcher alone does not work (`setupwraith`'s recovery screen
   takes Home); disabling both made Hearth Home.
 
 ## Speed
