@@ -16,11 +16,6 @@ internal class Scene {
     var look = V(1f, 0f, 0f)
     var up = V(0f, 0f, 1f)
 
-    /** Beams of light in the room: where each stands (2) and how it leans (2), and its linear light; and that of the rings round the wall. */
-    val beams = FloatArray(BEAMS * 4)
-    val beamLight = FloatArray(BEAMS * 3)
-    val ring = FloatArray(3)
-
     /** The line of the song that is on the wall, how much of it has been sung, how plainly it shows, where it is, and its paint. */
     var wallText: android.graphics.Bitmap? = null
     var wallSung = 0f
@@ -32,6 +27,18 @@ internal class Scene {
     var wallSize = 0.5f
     var wallLean = 0f
     var wallFront = 0f
+
+    /** How it is written, and, where it lies on the floor, its four corners there: near left, near right, far left, far right. */
+    var wallType = WallType.Spray
+    var wallWord = 0.2f
+    var wallLies = false
+    val wallCorners = Array(4) { V(0f, 0f, 0f) }
+
+    /** Two lines of the song on the front of the track: their pictures, how far each block is from where each begins, how long they are and how much has been sung. */
+    val lines = arrayOfNulls<android.graphics.Bitmap>(2)
+    val long = FloatArray(RING * 2) { -9f }
+    val lineSpans = floatArrayOf(1f, 1f, 0f, 0f)
+    var lined = 0f
     val paint = FloatArray(3)
 
     /** The six strings: swing, waves and turn of each. */
@@ -40,9 +47,6 @@ internal class Scene {
     /** The first four colours of the song, for the towers. */
     val palette = FloatArray(12)
 
-    /** Sparks: place, light and size of each. */
-    val sparks = FloatArray(SPARKS * 7)
-    var sparkCount = 0
     /** Half the height of the view over its distance, and how far the middle of the picture is moved right (1 is the edge). */
     var wide = 0.32f
     var shift = 0f
@@ -71,7 +75,7 @@ internal class Scene {
     /** The middle of the room. Its wall is plain, so that nobody sees it keep up with the run. */
     var middle = V(0f, 0f, 0f)
 
-    companion object { const val RING = 512; const val RAIL = 4; const val BEAMS = 6; const val SPARKS = 220; const val LAMPS = 6 }
+    companion object { const val RING = 512; const val RAIL = 4; const val LAMPS = 6 }
 }
 
 /**
@@ -97,6 +101,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
     private var zoneTexture = 0
     private var coverTexture = 0
     private var railTexture = 0
+    private var longTexture = 0
+    private var lineTexture = 0
+    private val longData = floats(Scene.RING * 2)
+    private val drawn = arrayOfNulls<android.graphics.Bitmap>(2)
     private val railData = floats(Scene.RING * Scene.RAIL)
     private var covered: android.graphics.Bitmap? = null
     private lateinit var behind: Target
@@ -131,8 +139,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         blur = program("screen.vert", "blur.frag")
         bloom = program("screen.vert", "bloom.frag")
         rod = program("rod.vert", "rod.frag")
-        spark = program("spark.vert", "spark.frag")
-        beam = program("beam.vert", "beam.frag")
         wall = program("wall.vert", "wall.frag")
         val ids = IntArray(2)
         glGenVertexArrays(1, ids, 0)
@@ -152,26 +158,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glBufferData(GL_ARRAY_BUFFER, rodData.capacity() * 4, null, GL_DYNAMIC_DRAW)
         var at = 0
         for ((i, n) in intArrayOf(3, 3, 2, 1).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, 36, at * 4); at += n }
-        glGenVertexArrays(1, ids, 0)
-        beamArray = ids[0]
-        glBindVertexArray(beamArray)
-        glGenBuffers(1, ids, 0)
-        beamBuffer = ids[0]
-        glBindBuffer(GL_ARRAY_BUFFER, beamBuffer)
-        glBufferData(GL_ARRAY_BUFFER, beamData.capacity() * 4, null, GL_DYNAMIC_DRAW)
-        at = 0
-        for ((i, n) in intArrayOf(3, 3, 2, 4).withIndex()) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, n, GL_FLOAT, false, 48, at * 4); at += n }
-        glGenVertexArrays(1, ids, 0)
-        sparkArray = ids[0]
-        glBindVertexArray(sparkArray)
-        glGenBuffers(1, ids, 0)
-        sparkBuffer = ids[0]
-        glBindBuffer(GL_ARRAY_BUFFER, sparkBuffer)
-        glBufferData(GL_ARRAY_BUFFER, sparkData.capacity() * 4, null, GL_DYNAMIC_DRAW)
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(0, 3, GL_FLOAT, false, 28, 0)
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(1, 4, GL_FLOAT, false, 28, 12)
         glBindVertexArray(0)
         glGenTextures(1, ids, 0)
         zoneTexture = ids[0]
@@ -203,6 +189,20 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glGenTextures(1, ids, 0)
         coverTexture = ids[0]
         covered = null
+        glGenTextures(2, ids, 0)
+        longTexture = ids[0]
+        lineTexture = ids[1]
+        glBindTexture(GL_TEXTURE_2D, longTexture)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, Scene.RING, 1, 0, GL_RG, GL_FLOAT, null)
+        for (k in intArrayOf(GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER)) glTexParameteri(GL_TEXTURE_2D, k, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+        glBindTexture(GL_TEXTURE_2D, lineTexture)
+        glTexStorage2D(GL_TEXTURE_2D, 6, GL_RGBA8, TrackText.WIDE, 2 * TrackText.HIGH)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        drawn.fill(null)
         // Made now rather than as each first comes into view, which would be a missed frame.
         for (n in Kit.names) { mesh(Kit.piece(n)); if (Kit.piece(n).bends) mesh(Kit.piece(n, true)) }
         last = 0L
@@ -238,6 +238,15 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         railData.clear()
         railData.put(s.rail).flip()
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Scene.RING * Scene.RAIL, 1, GL_RED, GL_FLOAT, railData)
+
+        if (s.lined > 0.01f) {
+            glBindTexture(GL_TEXTURE_2D, longTexture)
+            longData.clear()
+            longData.put(s.long).flip()
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Scene.RING, 1, GL_RG, GL_FLOAT, longData)
+            glBindTexture(GL_TEXTURE_2D, lineTexture)
+            for (i in 0..1) { val p = s.lines[i]; if (p != null && p !== drawn[i]) { drawn[i] = p; android.opengl.GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, i * TrackText.HIGH, p); glGenerateMipmap(GL_TEXTURE_2D) } }
+        }
 
         val view = FloatArray(16)
         val see = FloatArray(16)
@@ -301,8 +310,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUniform1i(place(copy, "uFrom"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
-        words(front = false)
-        lines(all)
+        words(all, front = false)
         glDisable(GL_BLEND)
         glEnable(GL_DEPTH_TEST)
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
@@ -313,10 +321,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         rods(all)
         glDepthMask(false)
         glEnable(GL_BLEND)
-        sparks(all)
 
         glDisable(GL_DEPTH_TEST)
-        words(front = true)
+        words(all, front = true)
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
@@ -356,7 +363,16 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUniform1i(place(body, "uRail"), 2)
         glActiveTexture(GL_TEXTURE2)
         glBindTexture(GL_TEXTURE_2D, railTexture)
+        glUniform1i(place(body, "uLong"), 3)
+        glUniform1i(place(body, "uLine"), 4)
+        glActiveTexture(GL_TEXTURE3)
+        glBindTexture(GL_TEXTURE_2D, longTexture)
+        glActiveTexture(GL_TEXTURE4)
+        glBindTexture(GL_TEXTURE_2D, lineTexture)
         glActiveTexture(GL_TEXTURE0)
+        glUniform1f(place(body, "uLined"), if (which == SOLID) scene.lined else 0f)
+        glUniform4fv(place(body, "uLines"), 1, scene.lineSpans, 0)
+        glUniform3f(place(body, "uInk"), 1f, 0.94f, 0.83f)
         glUniformMatrix4fv(place(body, "uView"), 1, false, view, 0)
         glUniform3f(place(body, "uEye"), 0f, 0f, 0f)
         glUniform3fv(place(body, "uString"), 6, scene.strings, 0)
@@ -370,6 +386,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         for (p in if (which == SOLID) order.asReversed() else order) {
             if (p.second > reach) continue
             val q = p.first
+            if (which == SOLID && hides(q, p.second)) continue
             // A funnel that has been left, and that the eye is all but in: it has had its turn.
             val bowl = q.piece.funnel
             if (bowl != null && scene.ballZone > q.zone + q.piece.zones && (q.place(bowl.axis) - eye).let { it.x * it.x + it.y * it.y } < 1.2f * 1.2f) continue
@@ -388,6 +405,19 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
             glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
         }
         glDisable(GL_CULL_FACE)
+    }
+
+    /** Whether [q] stands between the eye and the marble, or right before the lens. It is left out: the marble is what one watches. Never what the marble is on. */
+    private fun hides(q: Placed, near: Float): Boolean {
+        val here = scene.ballZone
+        if (here >= q.zone - 1 && here <= q.zone + q.piece.zones + 1) return false
+        val eye = scene.eye
+        val way = scene.ball - eye
+        val far = way.length
+        val to = way * (1 / far)
+        val r = if (q.piece.look == Look.Slab) 0.24f else if (q.piece.look == Look.Rails) 0.07f else 0.18f
+        if (near < r + 0.10f) return true
+        return q.rough.any { p -> val v = p - eye; val along = v.dot(to); along > 0 && along < far - 0.16f && (v - to * along).length < r * 0.75f }
     }
 
     /** The pieces, furthest first, with how far each is. */
@@ -409,9 +439,10 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
     private var wallArray = 0
     private var wallTexture = 0
     private var walled: android.graphics.Bitmap? = null
+    private val flat = FloatArray(12)
 
     /** The words on the wall, behind everything but the wall; and once more in front, as far as something stands before them. */
-    private fun words(front: Boolean) {
+    private fun words(view: FloatArray, front: Boolean) {
         val s = scene
         val text = s.wallText ?: return
         val much = s.wallMuch * if (front) s.wallFront * (1 - s.dim) else 1f
@@ -426,6 +457,12 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUniform1i(place(wall, "uWords"), 0)
         glUniform4f(place(wall, "uPlace"), s.wallX, s.wallY, s.wallSize, s.wallSize * WallSpot.TALL)
         glUniform1f(place(wall, "uLean"), s.wallLean)
+        glUniform1f(place(wall, "uLies"), if (s.wallLies) 1f else 0f)
+        glUniform1f(place(wall, "uType"), s.wallType.ordinal.toFloat())
+        glUniform1f(place(wall, "uWord"), s.wallWord)
+        glUniformMatrix4fv(place(wall, "uView"), 1, false, view, 0)
+        for ((i, c) in s.wallCorners.withIndex()) { flat[i * 3] = c.x - s.eye.x; flat[i * 3 + 1] = c.y - s.eye.y; flat[i * 3 + 2] = c.z - s.eye.z }
+        glUniform3fv(place(wall, "uCorner"), 4, flat, 0)
         glUniform3f(place(wall, "uPaint"), s.paint[0], s.paint[1], s.paint[2])
         glUniform1f(place(wall, "uSung"), s.wallSung)
         glUniform1f(place(wall, "uMuch"), much)
@@ -434,74 +471,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glBindVertexArray(wallArray)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-    }
-
-    private var beam = 0
-    private var beamArray = 0
-    private var beamBuffer = 0
-    private val beamData = floats((Scene.BEAMS + RINGS * AROUND) * 6 * 12)
-
-    /** The lasers, and the rings round the wall, behind everything. */
-    private fun lines(view: FloatArray) {
-        val s = scene
-        beamData.clear()
-        var n = 0
-        fun line(a: V, b: V, r: Float, g: Float, l: Float, wide: Float) {
-            for (c in ROD) beamData.put(a.x).put(a.y).put(a.z).put(b.x).put(b.y).put(b.z).put(c[0]).put(c[1]).put(r).put(g).put(l).put(wide)
-            n += 6
-        }
-        for (i in 0 until Scene.BEAMS) {
-            val foot = V(s.beams[i * 4], s.beams[i * 4 + 1], s.floor) - s.eye
-            val way = V(s.beams[i * 4 + 2], s.beams[i * 4 + 3], 1f)
-            line(foot, foot + way * 7f, s.beamLight[i * 3] * 0.8f, s.beamLight[i * 3 + 1] * 0.8f, s.beamLight[i * 3 + 2] * 0.8f, 0.045f)
-        }
-        if (s.ring[0] + s.ring[1] + s.ring[2] > 0.02f) {
-            val mid = V(s.middle.x - s.eye.x, s.middle.y - s.eye.y, 0f)
-            val first = kotlin.math.ceil((s.eye.z - 1.1f) / 0.84f) * 0.84f
-            for (k in 0 until RINGS) {
-                val z = first + k * 0.84f - s.eye.z
-                var a = mid + V(2.65f, 0f, z)
-                for (i in 1..AROUND) {
-                    val w = 2 * Math.PI.toFloat() * i / AROUND
-                    val b = mid + V(2.65f * kotlin.math.cos(w), 2.65f * kotlin.math.sin(w), z)
-                    line(a, b, s.ring[0], s.ring[1], s.ring[2], 0.026f)
-                    a = b
-                }
-            }
-        }
-        beamData.flip()
-        glBindBuffer(GL_ARRAY_BUFFER, beamBuffer)
-        glBufferSubData(GL_ARRAY_BUFFER, 0, n * 48, beamData)
-        glUseProgram(beam)
-        glUniformMatrix4fv(place(beam, "uView"), 1, false, view, 0)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_ONE, GL_ONE)
-        glBindVertexArray(beamArray)
-        glDrawArrays(GL_TRIANGLES, 0, n)
-    }
-
-    private var spark = 0
-    private var sparkArray = 0
-    private var sparkBuffer = 0
-    private val sparkData = floats(Scene.SPARKS * 7)
-
-    private fun sparks(view: FloatArray) {
-        val n = scene.sparkCount
-        if (n == 0) return
-        sparkData.clear()
-        for (i in 0 until n) {
-            sparkData.put(scene.sparks[i * 7] - scene.eye.x).put(scene.sparks[i * 7 + 1] - scene.eye.y).put(scene.sparks[i * 7 + 2] - scene.eye.z)
-            for (j in 3..6) sparkData.put(scene.sparks[i * 7 + j])
-        }
-        sparkData.flip()
-        glBindBuffer(GL_ARRAY_BUFFER, sparkBuffer)
-        glBufferSubData(GL_ARRAY_BUFFER, 0, n * 28, sparkData)
-        glUseProgram(spark)
-        glUniformMatrix4fv(place(spark, "uView"), 1, false, view, 0)
-        glUniform1f(place(spark, "uPixels"), h / scene.wide)
-        glBlendFunc(GL_ONE, GL_ONE)
-        glBindVertexArray(sparkArray)
-        glDrawArrays(GL_POINTS, 0, n)
     }
 
     private fun marble(view: FloatArray) {
@@ -624,8 +593,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         val names = when (vertex) {
             "body.vert" -> listOf("aPos", "aTan", "aLeft", "aQ", "aN", "aZone", "aEnd")
             "wall.vert" -> emptyList()
-            "spark.vert" -> listOf("aAt", "aLight")
-            "beam.vert" -> listOf("aFrom", "aTo", "aCorner", "aLight")
             "rod.vert" -> listOf("aFoot", "aHead", "aCorner", "aZone")
             else -> listOf("aCorner")
         }
@@ -641,8 +608,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         /** The ones that shine, for the glow. */
         const val LIT_ONES = 0
         const val SOLID = 1
-        const val RINGS = 3
-        const val AROUND = 72
         val LIT = setOf("body.frag", "marble.frag", "rod.frag", "room.frag")
         val ROD = arrayOf(floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(-1f, 1f), floatArrayOf(1f, 0f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }

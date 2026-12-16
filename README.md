@@ -91,18 +91,20 @@ code that reads one. To take it away:
   steady pulse), *Lumen* (below; experimental) or *Still*. Down on this tab sets how intensely everything moves. The
   choice is kept.
 
-**Lumen** wraps a marble in the song's cover and sends it down a run that is built for the song as it plays. Blocks glow darkly until the marble
-strikes them. Hills, loops and falls lie where the beats do; a falling piano, drums and the sung words themselves are there to be hit; six strings along
-the slide answer to the tune; and the lyrics are sprayed on the wall as they are sung. Its colours and its temper come from the words of the song where there
-are any, and else from the cover. Everything is worked out on the TV. It wants `--audio-reactive` (below) to hear the real music, and draws itself smaller on a TV
-that cannot keep up. [How it works](tools/lumen/README.md).
+**Lumen** wraps a marble in the song's cover and sends it down a run that the song itself lays out as it plays. Every song gets one of eight kinds of run, told from its
+words and its rhythm: blocks to land on with every kick, a piano to fall down, a roller coaster of two rods, long ribbons, heavy slabs. The marble plays one part of the music
+at a time, in the rhythm that is really there; the bass drop is a long fall on to one great block; and a chorus that comes back brings its track back with it. The words are
+painted along the front of the track, each where the marble will be as it is sung, or lie on the floor or the wall where there is no front to paint on. Blocks wait at a tenth of
+their light until the marble reaches them, and the light dies away behind it. Everything is worked out on the TV. It wants `--audio-reactive` (below) to hear the real music, and
+draws itself smaller on a TV that cannot keep up. [How it works](tools/lumen/README.md).
 
 | | |
 |---|---|
-| ![A marble falling down a stair of piano keys](docs/images/lumen-1.jpg) | ![The marble coming off a jump into a blue slide](docs/images/lumen-2.jpg) |
-| ![Strings ringing behind the marble](docs/images/lumen-3.jpg) | ![An amber bend, its strings in waves](docs/images/lumen-4.jpg) |
+| ![The marble circling down a funnel at the start of a song](docs/images/lumen-1.jpg) | ![A heavy blue slab, lit behind the marble and dark ahead](docs/images/lumen-2.jpg) |
+| ![Blocks to land on, waiting in the dark](docs/images/lumen-3.jpg) | ![A block lit by the marble that has just left it](docs/images/lumen-4.jpg) |
+| ![Words painted along the front of the track](docs/images/lumen-5.jpg) | ![A roller coaster of two rods, and its loop on the first beat of a chorus](docs/images/lumen-6.jpg) |
 
-*Taken from a TCL TV while it played.*
+*The second, third and fourth were taken from a TCL TV while it played; the others are from the preview, with made-up words.*
 
 **Following the music.** By default the bars and light move to a drawn rhythm, scaled by how lively the
 lyrics are. To make them follow the real sound (each band of the spectrum, a lift on every kick, a fall

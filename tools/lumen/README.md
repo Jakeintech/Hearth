@@ -17,13 +17,24 @@ build, and its look has moved on since (the blocks were clear acrylic then).
 
 | From | It takes | For |
 |---|---|---|
-| timed lyrics | lines that come back, long gaps | where the choruses and drops are |
-| the words themselves | mood, chants, colours that are sung about | the palette, and how much happens (`Character.kt`) |
-| single words | "down", "spin", "jump", "shake" ... | the move made on that word (`Director.kt`) |
-| the sound | tempo and beat, claps, the leading note, loudness | where everything lies, and what lights, swings and sounds |
-| the last time the song played | notes and fullness, ten times a second, as numbers only | hills as high as the tune, from the first bar |
+| timed lyrics | lines that come back, long gaps | verses, choruses and pauses (`sections` in `Director.kt`) |
+| the words themselves | mood, chants, colours that are sung about | the palette, the lettering and the first guess at a style (`Character.kt`) |
+| single words | "down", "spin", "jump", "shake" ... | the move made on that word |
+| the sound | tempo and beat; kicks, claps and notes, by the sixteenth of the bar they fall on (`Groove.kt`) | when things are struck, and the style once enough has been heard |
+| the last time the song played | notes, fullness, and every kick and clap, as numbers only | strikes on the very sounds, drops that are not in the words, hills as high as the tune |
 
 The scores of songs that have been heard stay on the TV, in the app's own files. No sound is kept.
+
+## How a song gets a track of its own
+
+`Style.kt` has eight kinds of run. A style is a few moves for the verse, a few for the chorus, one for the first beat of a chorus, and what the track is made of. A song keeps to
+its style; its number turns the order about and gives it one move of its own. Each part of the song goes through its moves from the start whenever it comes round, so that the
+second chorus has the track of the first.
+
+From rhythm games: every strike is a sound that is there; the marble keeps to one part of the music for two bars at least; no two strikes come within a fifth of a second; what comes
+next can be seen, by its edges, four beats ahead; the bar before a chorus is left empty and goes dark.
+
+From whoever directed it, and worth keeping: nothing stands beside the track. If the music would lose nothing by a thing's going, it goes.
 
 ## How it keeps the beat
 

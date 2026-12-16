@@ -9,7 +9,7 @@ import androidx.activity.compose.setContent
 import tv.hearth.launcher.now.Lyric
 import tv.hearth.launcher.now.Pulse
 
-/** Shows Lumen to a made-up beat and a cover of two plain colours. Extras: `--ei seed 7 --es top '#FF7A1A' --es foot '#7A2BD0' --ez beside true --es sing 'one line/another line'`. */
+/** Shows Lumen to a made-up beat and a cover of two plain colours. Extras: `--ei seed 7 --es top '#FF7A1A' --es foot '#7A2BD0' --ez beside true --es sing 'one line/another line' --ei every 6000 --es style Coaster`. */
 class LumenPreview : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -20,7 +20,8 @@ class LumenPreview : ComponentActivity() {
         val seed = intent.getIntExtra("seed", 7)
         val beside = intent.getBooleanExtra("beside", false)
         val from = android.os.SystemClock.uptimeMillis()
-        val lines = intent.getStringExtra("sing")?.split('/')?.mapIndexed { i, l -> Lyric(6_000L + 6_000 * i, l) }
-        setContent { Lumen(art, seed, Pulse.Drawn, calm = false, beside = beside, playing = true, lyrics = lines, position = { if (lines == null) -1 else android.os.SystemClock.uptimeMillis() - from }) }
+        val lines = intent.getStringExtra("sing")?.split('/')?.mapIndexed { i, l -> Lyric(6_000L + intent.getIntExtra("every", 6_000).toLong() * i, l) }
+        val style = intent.getStringExtra("style")?.let(Style::valueOf)
+        setContent { Lumen(art, seed, Pulse.Drawn, calm = false, beside = beside, playing = true, lyrics = lines, position = { if (lines == null) -1 else android.os.SystemClock.uptimeMillis() - from }, style = style) }
     }
 }

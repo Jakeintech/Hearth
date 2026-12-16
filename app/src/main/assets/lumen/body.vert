@@ -23,6 +23,8 @@ out mediump vec3 vN;
 out mediump vec4 vOwn;      // its own light, and whether it has been lit
 out highp vec2 vEnd;
 out highp float vAlong;
+uniform highp sampler2D uLong;     // how far each block is from the start of each of two lines of words, in metres
+out highp vec2 vLong;
 uniform vec3 uWay;          // the way the marble is going
 out mediump vec3 vBall;     // from the marble to here
 out mediump vec3 vWorld;    // the way it faces, in the room
@@ -35,6 +37,7 @@ void main() {
     vOwn = uOwn.a < 0.0 ? texture(uZones, vec2((uZone + aZone) / 512.0, 0.5)) : uOwn;
     if (uOwn.a < 0.0 && aEnd.x > 8.5) p.z -= uKeys * 0.026 * max(vOwn.a - 1.0, 0.0);
     vOwn.a = min(vOwn.a, 1.0);
+    vLong = uOwn.a < 0.0 && aEnd.x < 5.0 ? texture(uLong, vec2((uZone + aZone) / 512.0, 0.5)).rg + aEnd.x : vec2(-9.0);
     // A key that only lies beside the one that is struck.
     if (aEnd.x > 7.5 && aEnd.x < 8.5) vOwn = vec4(0.0);
     vec3 t = mat3(uPlace) * aTan;
@@ -54,8 +57,8 @@ void main() {
     if (uOwn.a < 0.0 && aEnd.x < 5.0) {
         vec4 b = texture(uZones, vec2((uZone + aZone - 1.0) / 512.0, 0.5));
         vec4 a = texture(uZones, vec2((uZone + aZone + 1.0) / 512.0, 0.5));
-        vBefore = b.rgb * min(b.a, 1.0);
-        vAfter = a.rgb * min(a.a, 1.0);
+        vBefore = b.rgb * clamp(b.a, 0.0, 1.0);
+        vAfter = a.rgb * clamp(a.a, 0.0, 1.0);
     }
     vec3 n = t * aN.x + l * aN.y + u * aN.z;
     vWorld = n;

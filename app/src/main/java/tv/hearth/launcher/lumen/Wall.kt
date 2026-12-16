@@ -7,11 +7,41 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
 
+/** How the words of a song are written: sprayed, printed in clean paint, or thrown as light through a stencil. One for the whole song, so that it has a hand of its own. */
+internal enum class WallType {
+    Spray, Print, Light;
+
+    /** From one row to the next, for letters 1 high: enough that what hangs down from one stays out of the other. */
+    val row get() = when (this) { Spray -> 1.02f; Print -> 1.14f; Light -> 1.22f }
+
+    /** Sets [paint] for this hand. [face] is the app's own; the others are the TV's. */
+    fun set(paint: Paint, face: Typeface?, mood: Mood?, loud: Boolean) {
+        paint.letterSpacing = 0f
+        paint.fontVariationSettings = null
+        when (this) {
+            Spray -> { paint.typeface = face; paint.fontVariationSettings = "'wght' 900"; paint.letterSpacing = -0.01f }
+            Print -> if (mood == Mood.Sassy || mood == Mood.Fierce) paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                else { paint.typeface = face; paint.fontVariationSettings = if (loud) "'wght' 800" else "'wght' 600" }
+            Light -> { paint.typeface = Typeface.create(Typeface.SERIF, if (loud) Typeface.BOLD else Typeface.NORMAL); paint.letterSpacing = 0.015f }
+        }
+    }
+
+    companion object {
+        /** Spray is for cheek and for anger, and then not always; soft songs are written in light. */
+        fun of(mood: Mood?, seed: Int) = when (mood) {
+            Mood.Sassy, Mood.Fierce -> if (seed.mod(5) < 3) Spray else Print
+            Mood.Love, Mood.Sad, Mood.Dreamy -> Light
+            Mood.Party, Mood.Sunny -> Print
+            null -> if (seed.mod(3) == 0) Light else Print
+        }
+    }
+}
+
 /**
- * One line of the lyrics, laid out to be sprayed on the wall. In the picture red is the letters, and green how far along the line each place is, so that
+ * One line of the lyrics, laid out to be put on the wall or the floor. In the picture red is the letters, and green how far along the line each place is, so that
  * the shader can fill the words in one after another as they are sung. [starts] is when each word is, in milliseconds.
  */
-internal class WallText(val words: List<String>, private val starts: List<Long>, val until: Long, face: Typeface?) {
+internal class WallText(val words: List<String>, private val starts: List<Long>, val until: Long, face: Typeface?, type: WallType = WallType.Spray, mood: Mood? = null, loud: Boolean = false) {
     val from = starts.first()
     val picture: Bitmap = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888)
 
@@ -20,18 +50,18 @@ internal class WallText(val words: List<String>, private val starts: List<Long>,
     val down: Float
 
     init {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; fontVariationSettings = "'wght' 900"; letterSpacing = -0.01f }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).also { type.set(it, face, mood, loud) }
         var rows: List<IntRange> = emptyList()
         // As large as goes on three rows.
         for (size in 190 downTo 60 step 10) {
             paint.textSize = size.toFloat()
             rows = rows(paint)
-            if (rows.size * size * 1.02f <= HIGH - 40 && rows.all { width(paint, it) <= WIDE - 60 }) break
+            if (rows.size * size * type.row <= HIGH - 40 && rows.all { width(paint, it) <= WIDE - 60 }) break
         }
         across = (rows.maxOf { width(paint, it) } / WIDE).coerceIn(0.05f, 1f)
-        down = (rows.size * paint.textSize * 1.02f / HIGH).coerceIn(0.05f, 1f)
+        down = (rows.size * paint.textSize * type.row / HIGH).coerceIn(0.05f, 1f)
         val canvas = Canvas(picture)
-        val step = paint.textSize * 1.02f
+        val step = paint.textSize * type.row
         var y = (HIGH - rows.size * step) / 2
         val band = Paint()
         for (row in rows) {
@@ -66,6 +96,9 @@ internal class WallText(val words: List<String>, private val starts: List<Long>,
         out.add(first..words.lastIndex)
         return out
     }
+
+    /** The share of the line one word is. */
+    val word get() = 1f / words.size
 
     /** How much of it has been sung at [position], 0 to 1. */
     fun sung(position: Long): Float {

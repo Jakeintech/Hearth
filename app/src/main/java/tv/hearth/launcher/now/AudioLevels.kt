@@ -87,6 +87,10 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
     @Volatile internal var clap: Clap? = null
         private set
 
+    /** The last kick, or other sudden low sound, likewise. */
+    @Volatile internal var kick: Clap? = null
+        private set
+
     /** Whether the notes are wanted as well as the beat; they cost a little more to hear. */
     @Volatile internal var hearsNotes = false
 
@@ -102,6 +106,7 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             val ear = Ear()
             val claps = ClapFinder()
+            val kicks = ClapFinder()
             val wave = ByteArray(Ear.SAMPLES)
             val loud = Visualizer.MeasurementPeakRms()
             var wasSilent = false
@@ -126,6 +131,7 @@ class AudioLevels(private val context: Context, private val bands: Int = BANDS) 
                     parts.push(ear.fullness, (at - lastAt).toFloat())
                     fullness += (ear.fullness - fullness) * 0.05f
                     claps.push(ear.high, at, (at - lastAt).toFloat())?.let { clap = it }
+                    kicks.push(ear.low, at, (at - lastAt).toFloat())?.let { kick = it }
                     if (hearsNotes) melody.hear(wave, Math.pow(10.0, loud.mPeak.coerceIn(-9600, 0) / 2000.0).toFloat(), (at - lastAt).toFloat())
                     // The clock wants even steps: read the envelope off the line between this capture and the last.
                     while (due <= at) {
@@ -414,6 +420,7 @@ class Pulse(private val levels: AudioLevels?, private val fallback: () -> Float,
     internal val fullness: Float get() = levels?.takeIf { it.live }?.fullness ?: 0f
     /** The last clap or snare, timed for the speaker. */
     internal val clap: Clap? get() = levels?.takeIf { it.live }?.clap?.let { Clap(it.at + OUTPUT_LAG_MILLIS / 1000.0, it.strength) }
+    internal val kick: Clap? get() = levels?.takeIf { it.live }?.kick?.let { Clap(it.at + OUTPUT_LAG_MILLIS / 1000.0, it.strength) }
     internal fun hearNotes(on: Boolean) { levels?.hearsNotes = on }
 
     /** Loudness at [fraction] across the spectrum (0 is bass), or null when nothing is measured. */
