@@ -220,6 +220,8 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         ride(scene, s, trail, front, pieces, dt)
         clearOf(scene, s, pieces, dt)
         dance(scene, s, pieces, feel.energy, feel.part, dt)
+        // Last of all, so that nothing the shots or the music do takes the marble out of the picture.
+        scene.look = Framing.keep(scene.eye, scene.look, scene.up, scene.wide, scene.shift, ball)
         wall(scene, at, pieces, dt)
         strings(scene, dt)
         stage(scene, feel.energy, feel.part, dt)
@@ -532,9 +534,12 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         // Turned a little to the way it is carried, as a wall seen aslant.
         scene.wallLean = -offX * 2.2f
         scene.wallFront = hiddenNow.to(hidden[spot.coerceAtLeast(0)], dt).let { ((it - 0.12f) / 0.30f).coerceIn(0f, 1f) }
-        // Paint that shows: the colour that stands against the track's, bright.
-        val c = lightOf(shades.side(1))
-        for (j in 0..2) scene.paint[j] = min(1f, sqrt(c[j]) * 0.66f + 0.36f)
+        // Paint that shows on either of the colours the track goes by turns: one that is neither, and light.
+        val c = lightOf(shades.paint())
+        for (j in 0..2) scene.paint[j] = sqrt(c[j])
+        val bright = 0.30f * scene.paint[0] + 0.59f * scene.paint[1] + 0.11f * scene.paint[2]
+        val white = max(0.10f, (0.74f - bright) / (1 - bright).coerceAtLeast(0.05f))
+        for (j in 0..2) scene.paint[j] += (1 - scene.paint[j]) * white
     }
 
     private val plucked = FloatArray(6)

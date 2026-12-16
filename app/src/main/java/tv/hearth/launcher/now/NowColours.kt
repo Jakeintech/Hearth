@@ -123,6 +123,15 @@ internal class Shades(private val families: List<Pair<Float, Float>>, val bold: 
         return Tone(far.first, far.second, 0.55f)
     }
 
+    /** A colour for words that go over both of the song's two: as far round the wheel from each as it can be, and of two such the lighter. */
+    fun paint(): Tone {
+        val (one, two) = side(0) to side(1)
+        if (one.saturation < GREY) return Tone(12f, 0.9f, 0.6f)
+        fun light(h: Float): Float { val t = Math.toRadians((h - 60f).toDouble()); return (0.5 + 0.5 * Math.cos(t)).toFloat() }
+        val hue = (0 until 72).map { it * 5f }.maxBy { h -> minOf(hueGap(h, one.hue), hueGap(h, two.hue), 75f) + 22f * light(h) }
+        return Tone(hue, 0.95f, 0.6f)
+    }
+
     val hues get() = families.map { it.first }
 
     /** The hues that have some colour to them. */
