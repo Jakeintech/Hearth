@@ -152,8 +152,6 @@ internal class Piece(
     val roofed: Set<Int> = emptySet(),
     /** For the opening: the funnel over it. */
     val funnel: Funnel? = null,
-    /** Pinball parts that stand about it. */
-    val parts: List<Part3> = emptyList(),
 ) {
     val spans = ways.mapIndexed { i, w -> Span(w, mirrored, borders.takeIf { i == 0 }, name == "loop" || name == "funnel") }
 
@@ -298,10 +296,7 @@ internal object Kit {
             val m = down / vx
             if (m > 1.75f) continue
             val more = rest(sqrt(vx * vx + down * down), m, beat, beat)
-            return Piece("leap", false, listOf(kicker(length, kick), catch(x + vx * air, z + vz * air - 0.5f * GRAVITY * air * air - 0.006f, m, more)), 0f, emptyList(), line, parts = listOf(
-                Part3(Part3.Kind.Flipper, V(length - 0.02f, 0f, kick * length / 2 - 0.125f), V(c, 0f, c * kick), V(0f, 1f, 0f), V(-c * kick, 0f, c), -1),
-                (air * 0.5f).let { t -> val f = V(vx, 0f, vz - GRAVITY * t).unit(); Part3(Part3.Kind.Hoop, V(x + vx * t, 0f, z + vz * t - 0.5f * GRAVITY * t * t), f, V(0f, 1f, 0f), f.cross(V(0f, 1f, 0f)), -1) },
-            ))
+            return Piece("leap", false, listOf(kicker(length, kick), catch(x + vx * air, z + vz * air - 0.5f * GRAVITY * air * air - 0.006f, m, more)), 0f, emptyList(), line)
         }
         return null
     }
@@ -501,36 +496,8 @@ internal object Kit {
         }
         return Piece(
             "ride", false, listOf(way), degrees, borders = borders, stops = stops, notes = List(borders.size - 1) { notes.getOrNull(it) },
-            roofed = if (tunnel) roofs(way, borders) else emptySet(), parts = if (tunnel) emptyList() else table(way, borders, swings > 0 || abs(degrees) > 250f),
+            roofed = if (tunnel) roofs(way, borders) else emptySet(),
         )
-    }
-
-    /** The band, along the way: a drum, a cymbal and chimes by turns on either side, and paddle wheels over the track, which the marble sets turning. */
-    private fun table(way: Way, borders: List<Float>, weaving: Boolean): List<Part3> {
-        val s = Span(way, false, borders)
-        val b = s.borders
-        val out = ArrayList<Part3>()
-        for (z in 1 until s.zones) {
-            val i = (b[z] / s.step).toInt().coerceIn(4, s.p.lastIndex - 4)
-            val bend = (s.t[i + 4] - s.t[i - 4]).dot(s.l[i])
-            val flat = s.l[i].let { V(it.x, it.y, 0f).unit() }
-            val ahead = flat.cross(V(0f, 0f, 1f))
-            val level = V(0f, 0f, 1f)
-            if (weaving) {
-                // A slide: a tube of rings to shoot through.
-                out.add(Part3(Part3.Kind.Hoop, s.p[i] + s.u[i] * 0.055f, s.t[i], s.l[i], s.u[i], z))
-                continue
-            }
-            val side = if (bend > 0.02f) -1f else if (bend < -0.02f) 1f else if (z / 2 % 2 == 0) 1f else -1f
-            if (z % 2 == 0) continue
-            when (z / 2 % 4) {
-                0 -> out.add(Part3(Part3.Kind.Drum, s.p[i] + flat * (side * (WALL + 0.11f)) + level * 0.02f, ahead, flat, level, z))
-                1 -> if (abs(bend) < 0.25f) out.add(Part3(Part3.Kind.Wheel, s.p[i] + s.u[i] * 0.262f, s.t[i], s.l[i], s.u[i], z))
-                2 -> out.add(Part3(Part3.Kind.Cymbal, s.p[i] + flat * (side * (WALL + 0.15f)), ahead, flat, level, z))
-                else -> out.add(Part3(Part3.Kind.Chimes, s.p[i] + flat * (side * (WALL + 0.05f)) + level * 0.46f, ahead, flat, level, z))
-            }
-        }
-        return out
     }
 
     /** The blocks that can have a roof: not in a hollow, where it would fold up, and every other one at most. */

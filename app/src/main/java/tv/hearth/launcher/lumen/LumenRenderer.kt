@@ -64,10 +64,6 @@ internal class Scene {
     /** The song's cover, to go round the marble. */
     @Volatile var cover: android.graphics.Bitmap? = null
 
-    /** Pinball parts: which, where, as a matrix in the world by columns, and its light, with whether it has been struck. */
-    class Standing(val kind: Part3.Kind, val place: FloatArray, val light: FloatArray)
-    var parts: List<Standing> = emptyList()
-
     /** The strongest lit blocks: where they are in the world, and their linear light. */
     val lamps = FloatArray(LAMPS * 3)
     val glows = FloatArray(LAMPS * 3)
@@ -127,7 +123,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
 
     private fun create() {
         meshes.clear()
-        shapes.clear()
         places.clear()
         body = program("body.vert", "body.frag")
         ball = program("marble.vert", "marble.frag")
@@ -279,7 +274,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glViewport(0, 0, glareA.w, glareA.h)
         glClear(GL_COLOR_BUFFER_BIT)
         acrylic(all, reach = 6f, LIT_ONES)
-        parts(true)
         glDisable(GL_BLEND)
         glUseProgram(blur)
         glBindVertexArray(corners)
@@ -314,7 +308,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         // Nearest first, so that nothing hidden is worked out.
         acrylic(all, reach = 6.5f, SOLID)
-        parts(false)
         marble(all)
         glDisable(GL_BLEND)
         rods(all)
@@ -361,7 +354,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glBindTexture(GL_TEXTURE_2D, zoneTexture)
         glUniform1i(place(body, "uZones"), 0)
         glUniform1i(place(body, "uRail"), 2)
-        glUniform1f(place(body, "uPart"), 0f)
         glActiveTexture(GL_TEXTURE2)
         glBindTexture(GL_TEXTURE_2D, railTexture)
         glActiveTexture(GL_TEXTURE0)
@@ -510,30 +502,6 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glBlendFunc(GL_ONE, GL_ONE)
         glBindVertexArray(sparkArray)
         glDrawArrays(GL_POINTS, 0, n)
-    }
-
-    private val shapes = HashMap<Part3.Kind, Mesh>()
-
-    /** Pinball parts, with everything set as the track before them left it. */
-    private fun parts(lit: Boolean) {
-        glUseProgram(body)
-        glDisable(GL_BLEND)
-        glUniform1f(place(body, "uPart"), 1f)
-        glUniform1f(place(body, "uKeys"), 0f)
-        val eye = scene.eye
-        for (p in scene.parts) {
-            val far = V(p.place[12] - eye.x, p.place[13] - eye.y, p.place[14] - eye.z).length
-            if (far > 4f || lit && (p.light[3] < 0.5f || far > 2.5f)) continue
-            // Riding along, nothing is to slap the lens.
-            if (far < (if (p.kind == Part3.Kind.Hoop) (if (scene.wide > 0.41f) 0.12f else 0.75f) else if (p.kind == Part3.Kind.Flipper) 0.32f else 1.0f)) continue
-            val m = shapes.getOrPut(p.kind) { val (v, f) = Part3.shape(p.kind); upload(v, f) }
-            p.place.copyInto(model)
-            model[12] -= eye.x; model[13] -= eye.y; model[14] -= eye.z
-            glUniformMatrix4fv(place(body, "uPlace"), 1, false, model, 0)
-            glUniform4f(place(body, "uOwn"), p.light[0], p.light[1], p.light[2], p.light[3])
-            glBindVertexArray(m.array)
-            glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, 0)
-        }
     }
 
     private fun marble(view: FloatArray) {

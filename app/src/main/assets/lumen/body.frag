@@ -16,7 +16,6 @@ in vec3 vGot;
 uniform highp vec3 uString[6];     // how far each string swings, how short its waves are, and where they are in their turn
 in highp float vAlong;             // how far along the run it is from the marble, in metres
 uniform highp float uKeys;
-uniform float uPart;        // 1 for what stands beside the track
 out vec4 color;
 
 const float IN = 0.85, OUT = 1.50, TOP = 0.50, UNDER = -1.20;
@@ -93,10 +92,6 @@ void main() {
     // A string is dark wire at rest, and bright where it swings.
     vec3 wired = mix(plastic * 0.42, vOwn.rgb * 1.2 + vec3(0.55) * max(vOwn.a, 0.25), min(1.0, uString[which].x * exp(-2.2 * abs(vAlong)) * 1.6));
     plastic = mix(plastic, wired, string);
-    // What stands beside the track is graphite, with its edges lit.
-    vec3 dark = vec3(0.012) * (0.6 + 0.6 * n.z) + vGot * 0.07 + f * 0.06 + vec3(0.06) * gloss + vOwn.rgb * 0.11 * shape;
-    plastic = mix(plastic, dark, uPart);
-    black = mix(black, vOwn.rgb * 1.1 + vec3(0.01), uPart);
     vec3 sum = mix(plastic, black, max(trim, tune));
     // Piano keys: ivory and ebony under lacquer. A struck one is lit through.
     if (uKeys > 0.5 && vEnd.x > 7.5 && q.x < 0.6) {

@@ -157,9 +157,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
     private val claps = FloatArray(2)
     private var clapped = 0.0
 
-    /** When the last kick, clap and new note were. */
-    private var kickAt = -9f
-    private var clapAt = -9f
+    /** When the last new note was. */
     private var noteAt = -9f
     private var lastBeat = -1L
     private var lastNote = 0
@@ -234,21 +232,6 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         scene.ballLeft = s.left
         scene.ballZone = s.zone
         scene.pieces = pieces
-        scene.parts = pieces.flatMap { p ->
-            p.piece.parts.map { q ->
-                // One that goes with a leap belongs to the end of its ramp.
-                val zone = p.zone + if (q.zone < 0) p.piece.spans[0].zones - 1 else q.zone
-                val k = zone % Scene.RING
-                val passed = if (zone < lastZone && litZone[k] == zone) time - litAt[k] else -1f
-                // The band plays whether the marble is there or not: each to the sound that is its own.
-                val age = when (q.kind) { Part3.Kind.Drum -> time - kickAt; Part3.Kind.Cymbal -> time - clapAt; Part3.Kind.Chimes -> time - noteAt; else -> passed }
-                // Parts are always in the colour that comes after that of the track they stand by.
-                val c = colour(Math.floor((p.on.getOrElse(zone - p.zone) { 0f } + 0.01 - (if (claps[0] > claps[1]) 1 else 0)) / 4).toInt() + 1)
-                val band = q.kind == Part3.Kind.Drum || q.kind == Part3.Kind.Cymbal || q.kind == Part3.Kind.Chimes
-                val much = if (age < 0) IDLE else if (band) IDLE + 1.7f * exp(-age / (if (q.kind == Part3.Kind.Chimes) 0.45f else 0.22f)) else 1f + 0.9f * exp(-age / 0.25f)
-                Scene.Standing(q.kind, FloatArray(16).also { q.place(p, age, it) }, floatArrayOf(c[0] * much, c[1] * much, c[2] * much, if (much < 0.3f) 0f else 1f))
-            }
-        }
         for (i in 0 until 4) colour(i).copyInto(scene.palette, i * 3)
         scene.dim = if (calm) 0.62f else 0f
     }
@@ -273,15 +256,11 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             val b = hand.beat - (now - clap.at) / hand.period
             claps[0] *= 0.95f; claps[1] *= 0.95f
             if (abs(b - Math.rint(b)) < 0.2) claps[Math.rint(b).toLong().mod(2L).toInt()] += clap.strength
-            if (now - clap.at < 0.2) {
-                flash = 0.5f + 0.5f * clap.strength
-                clapAt = time
-            }
+            if (now - clap.at < 0.2) flash = 0.5f + 0.5f * clap.strength
         }
         flash *= exp(-dt / 0.13f)
-        // With nothing to hear, claps fall between the strong beats, as they mostly do.
         val beat = Math.floor(hand.beat).toLong()
-        if (beat != lastBeat) { lastBeat = beat; kickAt = time; if (!pulse.live && beat % 2 == 1L) clapAt = time; if (!pulse.live) noteAt = time }
+        if (beat != lastBeat) { lastBeat = beat; if (!pulse.live) noteAt = time }
         val tune = pulse.tune
         if (tune != null && tune.sure > 0.3f && abs(tune.midi - lastNote) > 1) { lastNote = tune.midi; noteAt = time }
         return s.at
@@ -419,11 +398,10 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             else if (at.piece.name == "loop") { shot = Shot.Orbit; shotSince = hand.beat - 4 }
             else if (hand.beat - shotSince >= 8) {
                 shots++
-                val hoop = at.piece.parts.any { it.kind == Part3.Kind.Hoop }
                 val zigzag = at.piece.tiles.any { it.face != null }
                 val some = when {
                     abs(at.piece.turn) > 4f -> arrayOf(Shot.Orbit, Shot.Above, Shot.Drone)
-                    hoop -> arrayOf(Shot.Drone, Shot.Front, Shot.Side)
+                    at.piece.name == "leap" -> arrayOf(Shot.Drone, Shot.Front, Shot.Side)
                     zigzag -> arrayOf(Shot.Drone, Shot.Above)
                     at.piece.name == "tiles" -> arrayOf(Shot.Front, Shot.Orbit, Shot.Side)
                     else -> arrayOf(Shot.Drone, Shot.Side, Shot.Orbit, Shot.Drone, Shot.Front)
