@@ -18,6 +18,9 @@ class NowSource(private val context: Context, private val onChange: (NowPlaying?
     private var watched: List<MediaController> = emptyList()
     private var shown: String? = null
 
+    /** What was last said to be playing. */
+    private var last: NowPlaying? = null
+
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
@@ -60,7 +63,11 @@ class NowSource(private val context: Context, private val onChange: (NowPlaying?
         }
         val index = chooseSession(seen, shown)
         shown = index?.let { seen[it].packageName }
-        onChange(index?.let { describe(watched[it], seen[it]) })
+        val next = index?.let { i ->
+            believed(last, describe(watched[i], seen[i]), watched[i].playbackState?.state == PlaybackState.STATE_BUFFERING, SystemClock.elapsedRealtime())
+        }
+        last = next
+        onChange(next)
     }
 
     private fun describe(controller: MediaController, session: Session): NowPlaying {

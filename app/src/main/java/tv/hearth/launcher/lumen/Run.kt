@@ -139,7 +139,12 @@ internal class Run(private val seed: Int) {
                 1.3f * recent.count { it == name } + 0.6f * random.nextFloat() + wander(here)
             if (cost < bestCost) { bestCost = cost; best = Triple(here, rolled, fits) }
         }
-        val (chosen, rolled, fits) = best ?: return back()
+        if (best == null) {
+            // Nothing suits. Where there is track that nobody has seen yet, take some up and go another way; where there is not, a way out has to be found from here.
+            if (stuck >= 3 || placed.size <= max(1, keep)) { if (escape(ask, at, heading)) { opened(opening); return } }
+            return back()
+        }
+        val (chosen, rolled, fits) = best
         commit(chosen, rolled, fits, emptyList())
         opened(opening)
     }
@@ -284,9 +289,9 @@ internal class Run(private val seed: Int) {
         return true
     }
 
-    private fun put(piece: Piece, long: Int, at: V, heading: Float, stops: List<Double>): Boolean {
+    private fun put(piece: Piece, long: Int, at: V, heading: Float, stops: List<Double>, near: Int = NEAR): Boolean {
         val here = Placed(piece, at, heading, zones, phrase)
-        if (!clear(here)) return false
+        if (!clear(here, near)) return false
         val rolled = roll(here, placed.size, state) ?: return false
         if (rolled.strikes.size != stops.size) return false
         commit(here, rolled, long, rolled.strikes.mapIndexed { i, t -> Mark(beats + stops[i], t) })
@@ -427,6 +432,32 @@ internal class Run(private val seed: Int) {
         return true
     }
 
+    /** How often the run has had to pass close by, or through, track of its own to get out of a corner. */
+    internal var squeezed = 0
+        private set
+
+    /**
+     * A way on from where nothing else goes: down and under, or round, whatever is in the way. If even that is closed it goes on as if the older track were not there,
+     * which is out of sight by the time the marble comes to it more often than not. The marble must never be left without track.
+     */
+    private fun escape(ask: Ask, at: V, heading: Float): Boolean {
+        val b = beat(ask)
+        val v = state.speed
+        for (near in intArrayOf(NEAR, 5, 0)) {
+            for (n in intArrayOf(max(1, (0.40f / b).roundToInt()), max(2, (0.75f / b).roundToInt()))) for (fast in floatArrayOf(2.6f, 2.1f, 3.1f)) for (degrees in floatArrayOf(0f, 70f, -70f, 130f, -130f, 35f, -35f)) {
+                if (abs(degrees) > 110f * n * b / 0.5f) continue
+                if (put(Kit.ride(v, b, listOf(Kit.Wave(n, false, 0f)), degrees, fast, cut(b)) ?: continue, n, at, heading, emptyList(), near)) { if (near < NEAR) squeezed++; return true }
+            }
+            // Level, or as good as: the marble can always roll on.
+            for (n in intArrayOf(2, 3, 1, 4)) for (degrees in floatArrayOf(0f, 45f, -45f)) {
+                val time = n * b
+                val same = sqrt(max(0.8f, v * v + Kit.FALL * (0.012f - 0.065f * v * time)))
+                if (put(Kit.ride(v, b, listOf(Kit.Wave(n, false, 0f)), degrees, same, cut(b)) ?: continue, n, at, heading, emptyList(), near)) { if (near < NEAR) squeezed++; return true }
+            }
+        }
+        return false
+    }
+
     private var stuck = 0
     private var furthest = 0
 
@@ -481,9 +512,9 @@ internal class Run(private val seed: Int) {
     }
 
     /** Whether a piece keeps clear of the ones laid lately, with room for the marble on the lower of two. */
-    private fun clear(p: Placed): Boolean {
+    private fun clear(p: Placed, near: Int = NEAR): Boolean {
         // Only what can be in view together with it.
-        for (i in max(0, placed.size - 16) until placed.size - 1) {
+        for (i in max(0, placed.size - near) until placed.size - 1) {
             val o = placed[i]
             if (hypot(o.at.x - p.at.x, o.at.y - p.at.y) > 9f) continue
             for (a in p.rough) for (b in o.rough) {
@@ -659,6 +690,9 @@ internal class Run(private val seed: Int) {
     }
 
     companion object {
+        /** How many of the last pieces a new one has to keep clear of: those that can be in view with it. */
+        private const val NEAR = 16
+
         /** The most beats a row of hills goes on for. */
         private const val MOST = 8
 

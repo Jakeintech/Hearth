@@ -175,6 +175,30 @@ internal fun shadesOf(pixels: IntArray): Shades {
     return Shades(picked)
 }
 
+/**
+ * For a cover that [shadesOf] finds no colour in: the faint ones, if there are any. A dim green room or a pale face is a colour too; light in it can be as full as
+ * one likes. Null for one that is truly grey.
+ */
+internal fun faintShadesOf(pixels: IntArray): Shades? {
+    val votes = FloatArray(36)
+    val hsv = FloatArray(3)
+    for (pixel in pixels) {
+        android.graphics.Color.colorToHSV(pixel, hsv)
+        if (hsv[1] > 0.14f && hsv[2] > 0.10f) votes[(hsv[0] / 10f).toInt().coerceIn(0, 35)] += hsv[1] * hsv[2]
+    }
+    if (votes.sum() < pixels.size * 0.008f) return null
+    fun around(at: Int) = votes[(at - 1).mod(36)] + votes[at] + votes[(at + 1).mod(36)]
+    val picked = ArrayList<Pair<Float, Float>>()
+    for (at in (0 until 36).sortedByDescending(::around)) {
+        if (picked.size == 3 || picked.isNotEmpty() && around(at) < 0.12f * votes.sum()) break
+        val hue = at * 10f + 5f
+        if (picked.none { hueGap(it.first, hue) < 45f }) picked += hue to 0.88f
+    }
+    // One colour alone is set against its opposite.
+    if (picked.size == 1) picked += (picked[0].first + 165f).mod(360f) to 0.80f
+    return Shades(picked, bold = true)
+}
+
 private fun hueGap(a: Float, b: Float): Float = abs(a - b).let { if (it > 180f) 360f - it else it }
 
 /** The pixels of [art] on a small grid, for [coloursOf]. */

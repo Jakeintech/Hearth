@@ -346,3 +346,36 @@ class LumenSongTest {
         assertTrue(share(Mood.Fierce, Cue.Kind.Dip, Cue.Kind.Loop) > share(Mood.Dreamy, Cue.Kind.Dip, Cue.Kind.Loop))
     }
 }
+
+/** The run as the player drives it: the marble goes on whether or not there is track, and what can be seen may not be taken away again. */
+class LumenLiveTest {
+    private var pieces = 0
+    private var squeezed = 0
+
+    private fun play(seed: Int, mood: Mood?, period: Float, groove: Float, beats: Int): String? {
+        val run = Run(seed)
+        val director = Director(emptyList(), null, seed = seed, mood = mood, groove = groove)
+        var beat = 0.0
+        while (beat < beats) {
+            val part = (beat / 32).toInt() % 3
+            val ask = Run.Ask(listOf(0.5f, 0.9f, 0.2f)[part], calm = part == 2, big = part == 1, period = period, cues = director.cues(beat, -1, period * 1000.0), groove = groove)
+            // As many tries as the TV has time for in a quarter of a beat, or fewer.
+            repeat(6) { if ((run.placed.lastOrNull()?.beat ?: -1.0) < beat + Show.AHEAD) run.lay(ask) }
+            val here = run.placed.indexOfLast { it.beat <= beat }
+            run.keep = minOf(run.placed.size, here + Show.KEPT)
+            if (run.placed.size > 1 && run.placed.last().beat < beat + 0.5) return "seed $seed $mood period $period: no track after ${run.placed.last().piece.name} at beat $beat, at ${run.samples.last().speed} m/s"
+            beat += 0.25
+        }
+        pieces += run.placed.size; squeezed += run.squeezed
+        return null
+    }
+
+    @Test fun theTrack_neverRunsOut() {
+        val bad = ArrayList<String>()
+        for (seed in 1..10) for (mood in listOf(null, Mood.Fierce, Mood.Sassy, Mood.Sad)) for (period in listOf(0.36f, 0.45f, 0.55f, 0.70f))
+            play(seed * 37, mood, period, if (mood == Mood.Sad) 0.2f else 0.7f, 260)?.let { bad.add(it) }
+        assertTrue("${bad.size} of 160 ran out:\n${bad.take(12).joinToString("\n")}", bad.isEmpty())
+        println("LIVE $pieces pieces, $squeezed squeezed")
+        assertTrue("$squeezed of $pieces pass through older track", squeezed < pieces / 25)
+    }
+}

@@ -202,7 +202,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             trail = run.at(clock - 0.21)
             front = run.at(clock + 0.24)
             pieces = run.placed.subList(max(0, s.piece - 6), min(run.placed.size, s.piece + 9)).toList()
-            run.keep = min(run.placed.size, s.piece + 4)
+            run.keep = min(run.placed.size, s.piece + KEPT)
             run.forget(clock - 1.0)
         }
         if (s.piece != piece) {
@@ -755,7 +755,10 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         }
     }
 
-    private companion object {
+    companion object {
+        /** How many pieces from the marble on are never taken up again. */
+        const val KEPT = 4
+
         /** How many beats of track lie ready ahead. */
         const val AHEAD = 16.0
         const val IDLE = 0.07f
@@ -858,7 +861,7 @@ internal fun Lumen(
     art: Bitmap?, seed: Int, pulse: Pulse, calm: Boolean, beside: Boolean, playing: Boolean, modifier: Modifier = Modifier,
     lyrics: List<Lyric>? = null, seconds: Int = 0, position: () -> Long = { -1L },
 ) {
-    val shades = remember(art) { art?.let { shadesOf(sampleOf(it, 40)) } ?: Shades.Pearl }
+    val shades = remember(art) { art?.let { val s = sampleOf(it, 40); shadesOf(s).takeIf { c -> c !== Shades.Pearl } ?: tv.hearth.launcher.now.faintShadesOf(s) } ?: Shades.Pearl }
     val context = LocalContext.current
     val show = remember(seed, pulse) { Show(seed, pulse, File(context.filesDir, "lumen/$seed.score"), seconds) }
     DisposableEffect(show) {

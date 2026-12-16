@@ -108,6 +108,17 @@ fun positionAt(position: Long, updatedAt: Long, speed: Float, playing: Boolean, 
 }
 
 /**
+ * [next] as it should be believed. Some players (Spotify, with a music video it cannot show) keep saying they are buffering at a place long past while the song
+ * plays on: then the place is worked out from what was said [before], until the player says it is playing again.
+ */
+fun believed(before: NowPlaying?, next: NowPlaying, buffering: Boolean, now: Long): NowPlaying {
+    if (before == null || !buffering || !before.playing || before.packageName != next.packageName || before.title != next.title || before.artist != next.artist) return next
+    val there = positionAt(before.positionMillis, before.updatedAt, before.speed, true, before.durationMillis, now)
+    if (there - next.positionMillis < 1_500) return next
+    return next.copy(positionMillis = before.positionMillis, updatedAt = before.updatedAt, speed = before.speed)
+}
+
+/**
  * The sound leaves the speaker a moment after the player reports a position (the TV's mixer alone holds about
  * 90 ms, measured on a TCL), so what is heard now is a little behind [positionAt]. Words and hits drawn for the
  * song use this, so they land with what is heard rather than just before it.
