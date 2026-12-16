@@ -25,11 +25,13 @@ internal class Scene {
     var wallText: android.graphics.Bitmap? = null
     var wallSung = 0f
     var wallMuch = 0f
-    var wallTurn = 0f
-    var wallHigh = 0f
+    var wallX = 0f
+    var wallY = 0f
 
-    /** Half its width, in metres. */
-    var wallSize = 1f
+    /** Half the width of its picture on the screen, how it is turned, and how much it has to come forward to be read. */
+    var wallSize = 0.5f
+    var wallLean = 0f
+    var wallFront = 0f
     val paint = FloatArray(3)
 
     /** The six strings: swing, waves and turn of each. */
@@ -305,7 +307,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         glUniform1i(place(copy, "uFrom"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
-        words(all)
+        words(front = false)
         lines(all)
         glDisable(GL_BLEND)
         glEnable(GL_DEPTH_TEST)
@@ -321,6 +323,7 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         sparks(all)
 
         glDisable(GL_DEPTH_TEST)
+        words(front = true)
         glUseProgram(bloom)
         glBindTexture(GL_TEXTURE_2D, glareA.texture)
         glUniform1i(place(bloom, "uFrom"), 0)
@@ -375,6 +378,9 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         for (p in if (which == SOLID) order.asReversed() else order) {
             if (p.second > reach) continue
             val q = p.first
+            // A funnel that has been left, and that the eye is all but in: it has had its turn.
+            val bowl = q.piece.funnel
+            if (bowl != null && scene.ballZone > q.zone + q.piece.zones && (q.place(bowl.axis) - eye).let { it.x * it.x + it.y * it.y } < 1.2f * 1.2f) continue
             if (which == LIT_ONES && (q.zone > scene.ballZone + 1 || q.zone + q.piece.zones < scene.ballZone - 60)) continue
             val m = meshes[q.piece] ?: if (made < 2) { made++; mesh(q.piece) } else continue
             val o = q.at - eye
@@ -412,11 +418,12 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
     private var wallTexture = 0
     private var walled: android.graphics.Bitmap? = null
 
-    /** The words on the wall, behind everything but the wall. */
-    private fun words(view: FloatArray) {
+    /** The words on the wall, behind everything but the wall; and once more in front, as far as something stands before them. */
+    private fun words(front: Boolean) {
         val s = scene
         val text = s.wallText ?: return
-        if (s.wallMuch < 0.02f) return
+        val much = s.wallMuch * if (front) s.wallFront * (1 - s.dim) else 1f
+        if (much < 0.02f) return
         glBindTexture(GL_TEXTURE_2D, wallTexture)
         if (text !== walled) {
             walled = text
@@ -425,16 +432,16 @@ internal class LumenRenderer(private val assets: AssetManager, private val pace:
         }
         glUseProgram(wall)
         glUniform1i(place(wall, "uWords"), 0)
-        glUniformMatrix4fv(place(wall, "uView"), 1, false, view, 0)
-        glUniform3f(place(wall, "uMiddle"), s.middle.x - s.eye.x, s.middle.y - s.eye.y, s.wallHigh - s.eye.z)
-        glUniform3f(place(wall, "uPlace"), s.wallTurn, s.wallSize / 2.6f, s.wallSize)
+        glUniform4f(place(wall, "uPlace"), s.wallX, s.wallY, s.wallSize, s.wallSize * WallSpot.TALL)
+        glUniform1f(place(wall, "uLean"), s.wallLean)
         glUniform3f(place(wall, "uPaint"), s.paint[0], s.paint[1], s.paint[2])
         glUniform1f(place(wall, "uSung"), s.wallSung)
-        glUniform1f(place(wall, "uMuch"), s.wallMuch)
+        glUniform1f(place(wall, "uMuch"), much)
+        glUniform1f(place(wall, "uFront"), if (front) 1f else 0f)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glBindVertexArray(wallArray)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 34)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private var beam = 0

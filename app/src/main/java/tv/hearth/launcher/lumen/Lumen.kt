@@ -146,7 +146,9 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
     private val aside = Follow(0.7f)
     private val alongX = Follow(0.11f)
     private val alongY = Follow(0.11f)
-    private val opening = Follow(0.45f)
+    private var opening = Follow(0.45f)
+    private var wasFunnel = false
+    private val dropped = Follow(0.25f)
     private var lastBowl = V(0f, 0f, 0f)
     private val roomX = Follow(2.5f)
     private val roomY = Follow(2.5f)
@@ -218,7 +220,7 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         ride(scene, s, trail, front, pieces, dt)
         clearOf(scene, s, pieces, dt)
         dance(scene, s, pieces, feel.energy, feel.part, dt)
-        wall(scene, at, dt)
+        wall(scene, at, pieces, dt)
         strings(scene, dt)
         stage(scene, feel.energy, feel.part, dt)
         sparks(scene, ball, s, dt)
@@ -354,15 +356,20 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
             if (room(-sideNow) > room(sideNow) + 0.10f) { sideNow = -sideNow; sideSince = 0f }
         }
         // At the opening it looks down into the funnel from outside, and goes round with the marble a little; then it comes down to the run.
-        val over = opening.to(if (at.piece.funnel != null && s.flying) 1f else 0f, dt)
+        // The moment the next piece begins, which is on a beat, it cuts to the run: there is no way past the rim that does not go through it.
+        if (at.piece.funnel == null && wasFunnel) opening = Follow(0.45f)
+        wasFunnel = at.piece.funnel != null
+        val over = opening.to(if (wasFunnel) 1f else 0f, dt)
+        // Once it has dropped through, the eye comes down beside the chute, still clear of the rim.
+        val under = dropped.to(if (at.piece.funnel != null && !s.flying) 1f else 0f, dt)
         val bowl = at.piece.funnel?.let { at.place(it.axis + V(0f, 0f, it.side(0.22f))) } ?: lastBowl
         lastBowl = bowl
         val w = 2.2f + time * 0.10f
-        val e = mix(from(side.to(sideNow, dt), k), bowl + V(cos(w) * 1.35f, sin(w) * 1.35f, 0.95f), over)
+        val e = mix(from(side.to(sideNow, dt), k), bowl + V(cos(w) * (1.35f + 0.35f * under), sin(w) * (1.35f + 0.35f * under), 0.95f - 0.85f * under), over)
         val c = cos(h)
         val n = sin(h)
         scene.eye = e
-        scene.look = mix(V(x + c * 0.17f, y + n * 0.17f, z + 0.030f - 0.09f * profile * (if (at.piece.tiles.isNotEmpty()) 1f else 0f)), bowl, over)
+        scene.look = mix(V(x + c * 0.17f, y + n * 0.17f, z + 0.030f - 0.09f * profile * (if (at.piece.tiles.isNotEmpty()) 1f else 0f)), mix(bowl, s.at, under), over)
         scene.middle = V(roomX.to(s.at.x, dt), roomY.to(s.at.y, dt), 0f)
         scene.wide = 0.325f + 0.05f * (k - 1)
         scene.shift = shift.to(if (beside) 0.30f else 0.08f, dt)
@@ -450,34 +457,81 @@ internal class Show(private val seed: Int, private val pulse: Pulse, private val
         scene.wide = lens.to(wide, dt)
     }
 
-    private val wallTurn = Follow(0.30f)
-    private val wallHigh = Follow(0.30f)
-    private val wallSize = Follow(0.30f)
-    private var wallNow = 0f
+    private val spotX = Follow(0.20f)
+    private val spotY = Follow(0.20f)
+    private val hiddenNow = Follow(0.15f)
+    private val things = FloatArray(700 * 3)
+    private var hidden = FloatArray(WallSpot.PLACES.size)
+    private var spot = -1
+    private var looked = 0f
+    private var lineNow: WallText? = null
+    private var pin: V? = null
     private var wallMuch = 0f
 
-    /** Keeps the line being sung on the stretch of wall the eye is turned to; it glides round after the view. */
-    private fun wall(scene: Scene, at: Long, dt: Float) {
+    /**
+     * Puts the line being sung where it can be read. It belongs to a point on the wall behind, and so moves a little against the view as paint on a wall does; but
+     * only a little, for the wall would carry it off the screen.
+     */
+    private fun wall(scene: Scene, at: Long, pieces: List<Placed>, dt: Float) {
         val line = if (at < 0) null else walls.values.filter { it.from <= at + 120 && at < it.until }.maxByOrNull { it.from }
         wallMuch += ((if (line != null) 1f else 0f) - wallMuch) * (1 - exp(-dt / 0.10f))
-        if (line != null) { scene.wallText = line.picture; scene.wallSung = line.sung(at) }
         scene.wallMuch = wallMuch
-        // Where the upper part of the view meets the wall, to the right of the song's title.
         val f = (scene.look - scene.eye).unit()
         val right = f.cross(scene.up).unit()
-        val d = (f + right.cross(f) * (scene.wide * 0.40f) + right * (scene.wide * 0.42f)).unit()
-        val o = scene.eye - scene.middle
-        val a = d.x * d.x + d.y * d.y + 1e-4f
-        val b = o.x * d.x + o.y * d.y
-        val t = ((-b + sqrt(max(0f, b * b - a * (o.x * o.x + o.y * o.y - 2.6f * 2.6f)))) / a).coerceIn(0.5f, 6f)
-        var turn = atan2(o.y + d.y * t, o.x + d.x * t)
-        while (turn - wallNow > PI) turn -= (2 * PI).toFloat()
-        while (turn - wallNow < -PI) turn += (2 * PI).toFloat()
-        wallNow = turn
-        scene.wallTurn = wallTurn.to(turn, dt)
-        scene.wallHigh = wallHigh.to(scene.eye.z + (d.z * t).coerceIn(-2.2f, 2.0f), dt)
-        // As large in the picture however near the wall is: a little over half its width.
-        scene.wallSize = wallSize.to(t * scene.wide * 16 / 9 * 0.54f, dt)
+        val up = right.cross(f)
+        val tall = scene.wide
+        val broad = scene.wide * 16 / 9
+        val show = line ?: lineNow ?: return
+        val size = WallSpot.size(show.across, show.down)
+        looked += dt
+        if (line != null && (line !== lineNow || looked > 0.25f)) {
+            // Everything that could stand in front of the words, as the eye has it.
+            var n = 0
+            fun thing(p: V, r: Float) {
+                val v = p - scene.eye
+                val away = v.dot(f)
+                if (away < 0.12f || n >= 700) return
+                val x = v.dot(right) / (away * broad) + scene.shift
+                val y = v.dot(up) / (away * tall)
+                val round = r / (away * tall)
+                if (abs(x) < 1.1f + round && abs(y) < 1.1f + round) { things[n * 3] = x; things[n * 3 + 1] = y; things[n * 3 + 2] = round; n++ }
+            }
+            for (p in pieces) {
+                for (q in p.rough) thing(q, 0.14f)
+                for (t in p.piece.tiles) thing(p.place(t.at + V(0f, 0f, if (t.word != null) -0.12f else 0f)), if (t.word != null) 0.20f else 0.17f)
+            }
+            thing(scene.ball, 0.10f)
+            val wide = size * show.across
+            val high = size * show.down * WallSpot.TALL
+            hidden = WallSpot.hidden(things, n, wide, high)
+            // A new line goes where it is best off; one that is being read moves only if that gains it much.
+            spot = WallSpot.choose(hidden, spot, if (line !== lineNow) 0.08f else 0.35f)
+            looked = 0f
+        }
+        if (line != null) { lineNow = line; scene.wallText = line.picture; scene.wallSung = line.sung(at) }
+        val (wantX, wantY) = WallSpot.PLACES[spot.coerceAtLeast(0)]
+        val x = spotX.to(wantX, dt)
+        val y = spotY.to(wantY, dt)
+        var offX = 0f
+        var offY = 0f
+        pin?.let { p ->
+            val v = p - scene.eye
+            val away = v.dot(f)
+            if (away > 0.3f) {
+                // It comes back to its place by and by.
+                val back = exp(-dt / 0.5f)
+                offX = ((v.dot(right) / (away * broad) + scene.shift - x) * back).coerceIn(-0.05f, 0.05f)
+                offY = ((v.dot(up) / (away * tall) - y) * back).coerceIn(-0.04f, 0.04f)
+            }
+        }
+        val d = f + right * ((x + offX - scene.shift) * broad) + up * ((y + offY) * tall)
+        pin = scene.eye + d * 2.4f
+        scene.wallX = x + offX
+        scene.wallY = y + offY
+        scene.wallSize = size
+        // Turned a little to the way it is carried, as a wall seen aslant.
+        scene.wallLean = -offX * 2.2f
+        scene.wallFront = hiddenNow.to(hidden[spot.coerceAtLeast(0)], dt).let { ((it - 0.12f) / 0.30f).coerceIn(0f, 1f) }
         // Paint that shows: the colour that stands against the track's, bright.
         val c = lightOf(shades.side(1))
         for (j in 0..2) scene.paint[j] = min(1f, sqrt(c[j]) * 0.66f + 0.36f)

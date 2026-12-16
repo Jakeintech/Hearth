@@ -15,6 +15,10 @@ internal class WallText(val words: List<String>, private val starts: List<Long>,
     val from = starts.first()
     val picture: Bitmap = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888)
 
+    /** How much of the picture the letters take up, across and down. */
+    val across: Float
+    val down: Float
+
     init {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; fontVariationSettings = "'wght' 900"; letterSpacing = -0.01f }
         var rows: List<IntRange> = emptyList()
@@ -24,6 +28,8 @@ internal class WallText(val words: List<String>, private val starts: List<Long>,
             rows = rows(paint)
             if (rows.size * size * 1.02f <= HIGH - 40 && rows.all { width(paint, it) <= WIDE - 60 }) break
         }
+        across = (rows.maxOf { width(paint, it) } / WIDE).coerceIn(0.05f, 1f)
+        down = (rows.size * paint.textSize * 1.02f / HIGH).coerceIn(0.05f, 1f)
         val canvas = Canvas(picture)
         val step = paint.textSize * 1.02f
         var y = (HIGH - rows.size * step) / 2
@@ -70,4 +76,47 @@ internal class WallText(val words: List<String>, private val starts: List<Long>,
     }
 
     companion object { const val WIDE = 1024; const val HIGH = 512 }
+}
+
+/**
+ * Where on the screen a line goes, so that it can be read: one of a few places that keep off the edges and the song's title, whichever the track covers least.
+ * Places and sizes are as the graphics chip has them: from -1 to 1 each way, up being up.
+ */
+internal object WallSpot {
+    /** The middles of the places, the best liked first. */
+    val PLACES = listOf(0.42f to 0.46f, 0.42f to -0.42f, -0.42f to -0.42f)
+
+    /** The most a line may take up to each side of its middle. */
+    const val HALF_WIDE = 0.46f
+    const val HALF_HIGH = 0.38f
+
+    /** How large to draw the picture of a line, as half its width, so that letters that take up [across] and [down] of it fit. Short lines are not blown up. */
+    fun size(across: Float, down: Float): Float = minOf(HALF_WIDE / across, HALF_HIGH / (down * TALL), 0.62f)
+
+    /** Half the height of the picture for half a width of 1: it is twice as wide as high, on a screen of 16 to 9. */
+    const val TALL = 16f / 9 / 2
+
+    /** How much of each place is hidden, 0 to 1, by [n] round things in [things], each an x, a y and a radius (in screen heights, as y is). */
+    fun hidden(things: FloatArray, n: Int, wide: Float, high: Float): FloatArray = FloatArray(PLACES.size) { i ->
+        val (x, y) = PLACES[i]
+        var covered = 0
+        for (a in 0 until 9) for (b in 0 until 5) {
+            val px = x + wide * (a / 4f - 1)
+            val py = y + high * (b / 2f - 1)
+            for (k in 0 until n) {
+                val dx = (things[k * 3] - px) * 16 / 9
+                val dy = things[k * 3 + 1] - py
+                val r = things[k * 3 + 2]
+                if (dx * dx + dy * dy < r * r) { covered++; break }
+            }
+        }
+        covered / 45f
+    }
+
+    /** The place to take: the least hidden, though not for a small gain over the one it is [now] at, or over one that is better liked. */
+    fun choose(hidden: FloatArray, now: Int, gain: Float): Int {
+        var best = 0
+        for (i in hidden.indices) if (hidden[i] + 0.06f < hidden[best]) best = i
+        return if (now in hidden.indices && hidden[best] + gain >= hidden[now]) now else best
+    }
 }

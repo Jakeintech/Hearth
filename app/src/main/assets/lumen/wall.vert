@@ -1,13 +1,11 @@
-// A stretch of the round wall, for the words: sixteen upright strips, with no corners of their own to be read.
-uniform mat4 uView;
-uniform vec3 uMiddle;       // the middle of the room, from the eye, at the height of the words
-uniform vec3 uPlace;        // where along the wall, how far it reaches to each side, in radians, and how high
+// The picture of a line of the song, put where it can be read, and turned a little as the wall is.
+uniform vec4 uPlace;        // its middle on the screen, and half its width and height
+uniform float uLean;        // how much further one side of it is than the other
 out vec2 vUv;
 void main() {
-    float x = float(gl_VertexID / 2) / 16.0;
-    float y = float(gl_VertexID % 2);
-    // Seen from within, right is the way the angle falls.
-    float a = uPlace.x - (x * 2.0 - 1.0) * uPlace.y;
-    vUv = vec2(x, 1.0 - y);
-    gl_Position = uView * vec4(uMiddle + vec3(cos(a) * 2.6, sin(a) * 2.6, (y - 0.5) * uPlace.z), 1.0);
+    vec2 c = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2.0 - 1.0;
+    vUv = vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    float w = 1.0 + c.x * uLean;
+    vec2 p = uPlace.xy + c * uPlace.zw / w;
+    gl_Position = vec4(p * w, 0.0, w);
 }

@@ -5,6 +5,7 @@ uniform sampler2D uWords;
 uniform vec3 uPaint;
 uniform float uSung;
 uniform float uMuch;
+uniform float uFront;       // 1 for the coat that goes over what stands before the wall
 out vec4 color;
 
 float speck(vec2 p) {
@@ -32,5 +33,11 @@ void main() {
     float all = max(paint, max(mist, run));
     float done = smoothstep(0.006, -0.006, textureLod(uWords, vUv, 0.0).g - uSung);
     vec3 c = mix(vec3(0.30, 0.31, 0.34), uPaint * (0.88 + 0.12 * n), done);
-    color = vec4(c, 1.0) * all * uMuch * mix(0.55, 1.0, done);
+    float cover = all * mix(0.55, 1.0, done);
+    vec4 wall = vec4(c, 1.0) * cover;
+    // In front, the letters alone, pale ones plainer than on the wall, with a soft shade round them to stand out from.
+    float letter = paint * mix(0.80, 1.0, done);
+    float shade = smoothstep(0.02, 0.45, textureLod(uWords, vUv, 3.5).r) * 0.62;
+    vec4 front = vec4(mix(vec3(0.62, 0.64, 0.68), c, done) * letter, letter + shade * (1.0 - letter));
+    color = mix(wall, front, uFront) * uMuch;
 }
