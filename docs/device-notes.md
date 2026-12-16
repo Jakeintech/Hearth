@@ -14,7 +14,8 @@
   declares one, `BootPassService`, with no description file, which keeps it out of the TV's inputs.
   Seen 2026-12-16 with `AUTO_START` at `ignore` and Hearth not running: the now-playing service was
   refused, the list was made again after the install, and 70 ms later the same request started it. The
-  Home button service followed. A real restart is still to be tried.
+  Home button service followed. After a real restart the same day, `AUTO_START` still at `ignore`, the
+  TV started the Home button service by itself and both were connected.
 - TCL's power-on app setting (`boot_app_mode` / `boot_app_componentname`): ignored on this firmware.
 - Disabling the Google launcher alone does not work (`setupwraith`'s recovery screen
   takes Home); disabling both made Hearth Home.

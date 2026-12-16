@@ -152,9 +152,9 @@ settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They
 
 ## Known limits
 
-- **After the TV restarts, some TVs (the TCL it was tried on) stop the Home button service**, so Home
-  goes back to Google TV. Run `scripts/install.sh <serial> --home` again. See
-  [device notes](docs/device-notes.md).
+- **Some TVs stop an app's services after a restart**, which would give Home back to Google TV. Hearth
+  gets past this on the TCL it was tried on. If Home goes back to Google TV on yours, run
+  `scripts/install.sh <serial> --home` again. See [device notes](docs/device-notes.md).
 - Do not disable Google's launcher to work around it: on a TCL this can leave the remote unable to
   reach Settings.
 - Posters are only what each app chooses to publish. On the test TV Netflix published only "continue
