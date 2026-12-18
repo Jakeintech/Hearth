@@ -2,6 +2,7 @@ package tv.hearth.launcher.panel
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import android.provider.Settings
@@ -21,6 +22,17 @@ fun panelLayout(items: List<PanelItem>): PanelLayout {
 /** Only what this TV can actually open is shown, in the given order. */
 fun panelItems(candidates: List<PanelItem>, resolves: (Intent) -> Boolean): List<PanelItem> =
     candidates.filter { resolves(it.intent) }
+
+/**
+ * Whether [intent] leads to a screen Hearth may open. A TV can list a screen and keep it to itself, as Fire
+ * TVs do with parts of Android's settings: a button for one would do nothing.
+ */
+fun canOpen(context: Context, intent: Intent): Boolean {
+    val screen = context.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return false
+    // "android" is the system's own question of which app to use.
+    if (screen.packageName == context.packageName || screen.packageName == "android") return true
+    return screen.exported && screen.permission.let { it == null || context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+}
 
 fun systemItems(context: Context): List<PanelItem> {
     fun item(id: String, label: Int, icon: Int, intent: Intent) = PanelItem(id, context.getString(label), icon, intent)

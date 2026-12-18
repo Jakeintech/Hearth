@@ -80,7 +80,7 @@
         </service>
 
         <!-- What is playing. Android gives that only to a notification listener, so this is one, and it
-             asks to be sent no notifications. The owner has to allow it before it does anything. -->
+             asks to be sent no notifications (Android 12 and later listen to that). The owner has to allow it before it does anything. -->
         <service
             android:name=".now.NowListenerService"
             android:exported="true"

@@ -2,7 +2,6 @@ package tv.hearth.launcher.panel
 
 import tv.hearth.launcher.now.NowPlaying
 import tv.hearth.launcher.now.NowCard
-import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.foundation.Image
@@ -60,7 +59,7 @@ private val Plate = Color(0xE63A3A40)
 @Composable
 fun ControlPanel(time: String, playing: NowPlaying?, onClose: () -> Unit) {
     val context = LocalContext.current
-    val items = remember { panelItems(systemItems(context) + passthroughInputs(context)) { resolves(context, it) } }
+    val items = remember { panelItems(systemItems(context) + passthroughInputs(context)) { canOpen(context, it) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
@@ -103,9 +102,6 @@ fun ControlPanel(time: String, playing: NowPlaying?, onClose: () -> Unit) {
         }
     }
 }
-
-private fun resolves(context: Context, intent: Intent): Boolean =
-    context.packageManager.resolveActivity(intent, 0) != null
 
 @Composable
 private fun LargeTile(item: PanelItem, focus: FocusRequester, onClick: () -> Unit) {

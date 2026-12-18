@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import tv.hearth.launcher.sound.LocalSounds
 import tv.hearth.launcher.sound.Sounds
 import tv.hearth.launcher.shelf.PosterImages
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -55,6 +56,8 @@ class HomeNavigationTest {
     }
 
     @Before fun setUp() {
+        // As with a remote. Under touch, Android 9 gives a window that opens no focus.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val pm = shadowOf(context.packageManager)
         for (name in (1..9).map { "a$it" }) {
             val component = ComponentName(name, "$name.Main")
@@ -180,6 +183,11 @@ class HomeNavigationTest {
         rule.waitForIdle()
         val bottom = rule.onNodeWithContentDescription("a1").getUnclippedBoundsInRoot().bottom
         org.junit.Assert.assertTrue("dock bottom at $bottom", bottom.value <= 520f)
+    }
+
+    @Test fun theClock_opensControlCenter_onItsFirstButton() {
+        press(listOf(Key.DirectionUp, Key.DirectionCenter))
+        rule.onNodeWithText("Screensaver").assertIsFocused()
     }
 
     @Test fun insideAFolder_focusSurvivesRemovingTheFocusedApp() {

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import tv.hearth.launcher.shelf.Lockup
 import android.text.format.DateFormat
 import tv.hearth.launcher.panel.ControlPanel
+import tv.hearth.launcher.panel.canOpen
 import tv.hearth.launcher.apps.FOLDER_KEY_PREFIX
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.DialogProperties
@@ -528,7 +529,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
     if (menuApp != null) {
         val key = menuApp.key
         val isFolder = key.startsWith(FOLDER_KEY_PREFIX)
-        val canPick = remember { Intent(Intent.ACTION_GET_CONTENT).setType("image/*").resolveActivity(context.packageManager) != null }
+        val canPick = remember { canOpen(context, Intent(Intent.ACTION_GET_CONTENT).setType("image/*")) }
         val folderName = stringResource(R.string.folder_name)
         fun item(label: String, destructive: Boolean = false, pick: () -> Unit) = MenuItem(label, destructive) {
             menuFor = null
@@ -551,7 +552,7 @@ fun HomeScreen(model: HomeViewModel, homePresses: Int, images: PosterImages? = n
                 MenuAction.RemoveFromFolder -> listOf(item(label) { model.takeOutOfFolder(key) })
                 MenuAction.Ungroup -> listOf(item(label) { model.ungroup(key) })
                 MenuAction.Hide -> listOf(item(label) { model.hide(key) })
-                MenuAction.ChangeBackdrop -> listOf(item(label) { pickingFor = key; picker.launch("image/*") })
+                MenuAction.ChangeBackdrop -> listOf(item(label) { pickingFor = key; runCatching { picker.launch("image/*") } })
                 MenuAction.ClearBackdrop -> listOf(item(label) { store.clear(key); pictures++ })
                 MenuAction.Uninstall -> listOf(item(label, destructive = true) { model.uninstall(key) })
             }

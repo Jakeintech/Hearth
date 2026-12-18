@@ -1,5 +1,7 @@
 package tv.hearth.launcher.now
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Matrix
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -69,6 +72,10 @@ enum class PlayerStyle(val id: String, @StringRes val label: Int) {
         fun of(id: String?): PlayerStyle = entries.firstOrNull { it.id == id } ?: Colours
     }
 }
+
+/** Lumen is drawn with OpenGL ES 3. Asking a chip for that when it has only 2 would close Hearth, so it gets the still picture. */
+private fun drawsLumen(context: Context): Boolean =
+    (context.getSystemService(ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
 
 /** Milliseconds that have passed while [active]; changes every [every] ms. Read it in a draw block. */
 @Composable
@@ -199,7 +206,8 @@ fun PlayerBackground(
             return@Box
         }
         if (style == PlayerStyle.Lumen) {
-            if (animated) Lumen(art, seed, pulse, calm, beside = false, playing, lyrics = lyrics, seconds = seconds, position = position)
+            val context = LocalContext.current
+            if (animated && remember { drawsLumen(context) }) Lumen(art, seed, pulse, calm, beside = false, playing, lyrics = lyrics, seconds = seconds, position = position)
             else Image(painterResource(R.drawable.lumen_still), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             return@Box
         }

@@ -9,7 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "tv.hearth.launcher"
-        minSdk = 31
+        // Android 9, for the Fire TVs that have Fire OS 7.
+        minSdk = 28
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"

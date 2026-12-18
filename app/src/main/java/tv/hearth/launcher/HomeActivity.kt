@@ -55,13 +55,16 @@ class HomeActivity : ComponentActivity() {
         // Asked once, the first time: it is what lets apps' posters be shown.
         val asked = getSharedPreferences("settings", MODE_PRIVATE)
         if (model.showsPosters && !asked.getBoolean("asked_listings", false) &&
-            checkSelfPermission(TV_LISTINGS) != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(TV_LISTINGS) != PackageManager.PERMISSION_GRANTED && knowsListings()
         ) {
             asked.edit().putBoolean("asked_listings", true).apply()
-            askListings.launch(TV_LISTINGS)
+            runCatching { askListings.launch(TV_LISTINGS) }
         }
         setContent { HearthTheme { HomeScreen(model, homePresses) } }
     }
+
+    /** Not every TV has the permission at all, and asking for one it lacks shows the owner nothing useful. */
+    private fun knowsListings() = runCatching { packageManager.getPermissionInfo(TV_LISTINGS, 0) }.isSuccess
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
