@@ -32,4 +32,4 @@ on shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launche
 on shell pm revoke tv.hearth.launcher android.permission.RECORD_AUDIO >/dev/null
 on uninstall tv.hearth.launcher
 rm -f "$state.accessibility_enabled" "$state.screensaver_components"
-echo "Hearth is removed. Press Home for Google TV."
+echo "Hearth is removed. Press Home for the TV's own home screen."

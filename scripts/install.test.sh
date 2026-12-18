@@ -9,7 +9,10 @@ cat > "$work/adb" <<'FAKE'
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls"
 shift 2 # -s <serial>
+if [ "$1 $2 $3 $4" = "shell pm list features" ]; then cat "$dir/features" 2>/dev/null; exit 0; fi
 if [ "$1 $2 $3" = "shell pm list" ]; then cat "$dir/packages" 2>/dev/null; exit 0; fi
+if [ "$1 $2" = "shell getprop" ]; then cat "$dir/maker" 2>/dev/null; exit 0; fi
+if [ "$1 $2 $3" = "shell pm grant" ] && [ -f "$dir/no-listings" ]; then case $5 in *READ_TV_LISTINGS) exit 255 ;; esac; fi
 [ "$1 $2" = "shell settings" ] || exit 0
 file="$dir/settings/$5"
 case $3 in
@@ -81,4 +84,22 @@ rm -rf "$work/settings"/* "$work/state"
 [ "$(value enabled_accessibility_services)" = unset ] || fail "left a service behind"
 [ "$(value accessibility_enabled)" = 0 ] || fail "left accessibility on"
 [ -z "$(ls "$work/state" 2>/dev/null)" ] || fail "kept undo notes after uninstalling"
+
+# A Fire TV, told by its maker or by Amazon's mark: installed like any app, and its Home button left alone.
+for mark in maker features; do
+  rm -rf "$work/settings"/* "$work/state" "$work/calls" "$work/maker" "$work/features"
+  if [ $mark = maker ]; then printf 'Amazon\r\n' > "$work/maker"; else printf 'feature:android.hardware.hdmi.cec\r\nfeature:amazon.hardware.fire_tv\r\n' > "$work/features"; fi
+  ./install.sh tv1 --home --button 4184=com.example.globe --now-playing >/dev/null 2>"$work/said" || fail "install on a Fire TV ($mark)"
+  grep -q "Home button stays with Amazon" "$work/said" || fail "did not say who keeps Home ($mark)"
+  grep -q "install -r" "$work/calls" || fail "did not install on a Fire TV ($mark)"
+  grep -q "allow_listener $listener" "$work/calls" || fail "left out now playing on a Fire TV ($mark)"
+  [ "$(value enabled_accessibility_services)$(value accessibility_enabled)$(value hearth_remote_button)" = unsetunsetunset ] || fail "touched Home on a Fire TV ($mark)"
+done
+# A TV without the posters permission is still set up to the end.
+: > "$work/no-listings"
+rm -f "$work/calls"
+./install.sh tv1 --now-playing >/dev/null 2>&1 || fail "stopped at the posters permission"
+grep -q "allow_listener $listener" "$work/calls" || fail "left the rest out without posters"
+# No script may switch off a TV's own apps, its launcher among them.
+grep -nE 'pm +(disable|hide|suspend|uninstall)|set-home-activity' install.sh uninstall.sh && fail "a script touches the TV's own apps"
 echo PASS
