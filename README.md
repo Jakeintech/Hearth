@@ -1,6 +1,6 @@
 # Hearth
 
-A tvOS-inspired home screen for Google TV and Android TV.
+A tvOS-inspired home screen for Google TV and Android TV. It also runs [on a Fire TV](#on-a-fire-tv), as an app.
 
 ![Hearth's Home screen](docs/images/home.jpg)
 
@@ -14,9 +14,9 @@ A tvOS-inspired home screen for Google TV and Android TV.
 - **Hold OK** on a tile to move it, make folders, hide it, change its backdrop or uninstall it.
 - Optional: a **now playing** card, a **spare remote button** that opens any app, and soft **sounds**.
 
-It is new, and has been tried on one TV: a TCL Google TV on Android 14. There, 95% of frames while
-scrolling took about 40 ms or less; Google TV's own home screen took about 30 ms. It is not yet as quick
-as we want.
+It is new, and needs Android 9 or later. It has been tried on one TV, a TCL Google TV on Android 14, and briefly on
+one Fire TV. On the TCL, 95% of frames while scrolling took about 40 ms or less; Google TV's own home screen took
+about 30 ms. It is not yet as quick as we want.
 
 ## Set it up
 
@@ -45,6 +45,33 @@ to the SDK folder if Android Studio has not already.
 To update later: `git pull`, then step 3 again. An update can switch the Home button off, so keep
 `--home` on the command.
 
+## On a Fire TV
+
+**The Home button stays with Amazon.** Press it and you get Amazon's home screen, as before. Hearth opens like any
+other app, from Your Apps & Games. The install script changes nothing about Home on a Fire TV, with or without
+`--home`, and never switches off Amazon's launcher. Do not do that by hand either: it can leave the TV with no home
+screen to start.
+
+1. **Allow your computer in.** Settings, then **Device & Software** (on a stick or box: **My Fire TV**), then
+   **About**. Press the centre button on the device's name seven times. Go back one step, open
+   **Developer Options**, and turn on **ADB debugging**.
+2. **Connect and install** as above, without `--home`. The TV's address is under About, Network.
+
+       adb connect <tv address>
+       scripts/install.sh <serial>
+
+Fire TVs list some of Amazon's internal parts as if they were apps, all with the same green robot for an icon. Hearth
+hides those at first. It hides only what came with the TV and shows that robot: never something you installed, nor the
+TV's settings or store. To bring one back: Control Center, Hearth, Hidden apps, and OK on its name.
+
+**What has been tried,** on one Fire TV 4-Series with Fire OS 7 (Android 9), with a build made before the hiding
+above: it installs, opens in about 4 seconds, lists the apps and moves around them (95% of frames took 36 ms or less).
+
+**What has not been tested on a Fire TV:** the hiding, now playing, the player's moving backgrounds (*Lumen* asks the
+most of the TV), the screensaver, sounds, Control Center, posters, a spare remote button (the script leaves that out),
+and every other Fire TV model. Newer Fire TVs that run Vega OS instead of Fire OS cannot run Android apps, so not
+Hearth either.
+
 ## Optional extras
 
 Each is one more run of the install script, and they can be combined.
@@ -52,7 +79,7 @@ Each is one more run of the install script, and they can be combined.
 ### Moving video screensaver
 
 On the TV, install [Aerial Views](https://play.google.com/store/apps/details?id=com.neilturner.aerialviews)
-from the Play Store (a separate open source app), then:
+from the Play Store (a separate open source app; on a TV without that store, from its own project page), then:
 
     scripts/install.sh <serial> --aerial-screensaver
 
@@ -71,7 +98,8 @@ full screen.
 
 Android only tells an app what is playing if it has **notification access**, so this gives Hearth that.
 Hearth asks Android to send it no notifications (`disabled_filter_types` in the manifest) and has no
-code that reads one. To take it away:
+code that reads one. Android 12 and later do as asked; older ones, a Fire TV on Fire OS 7 among them, do not know the
+request and send them anyway, to code that ignores them. To take it away:
 
     adb shell cmd notification disallow_listener tv.hearth.launcher/tv.hearth.launcher.now.NowListenerService
 
@@ -173,7 +201,7 @@ settings, or replace the 16-bit WAV files in `app/src/main/assets/sounds/`. They
 | `REQUEST_DELETE_PACKAGES` | Let "Uninstall" open the system's own confirmation |
 | `INTERNET`, for lyrics (optional, off by default) | Ask lrclib.net for a song's timed words |
 | `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` (optional, off until `--audio-reactive`) | Measure the sound going out, for bars that follow the music; the microphone is not opened |
-| Notification access (optional) | See what is playing. Android is asked to send no notifications |
+| Notification access (optional) | See what is playing. Android is asked to send no notifications (heeded from Android 12 on) |
 | Accessibility service (optional) | Act on the Home key and on one spare button you name |
 
 - Turn posters off and leave lyrics off, and Hearth uses no network at all. Without `--audio-reactive` it has no

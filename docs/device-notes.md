@@ -46,3 +46,16 @@ keyevent`: it starts a Java process per press and slows the TV it is timing.
 
 ## Undo
 `settings put secure enabled_accessibility_services <previous value>` and uninstall the app.
+
+# Device notes: Fire TV 4-Series, Fire OS 7 (Android 9, API 28, 32-bit, 1.7 GB of memory)
+
+- Installs and opens as an ordinary app: about 4.3 s to the first screen, 95th percentile frame 36 ms while moving
+  around, 2026-12-18. Nothing else has been tried on it: see the README for the list.
+- Home stays with Amazon. `install.sh` leaves out `--home` and `--button` on any TV whose maker is Amazon or that has
+  the feature `amazon.hardware.fire_tv`.
+- **The green robots.** Parts of Amazon's system are in the app list with the template icon from Android's own tools.
+  Amazon's app store, Photos and Kids also have no banner, so "came with the TV and has no banner" would hide those
+  too. What tells the helpers apart is the icon. Some ask for Android's default icon, some carry a copy drawn smaller
+  with a shadow, so it is compared by look, not by name: on screenshots of the grid the copies differed by 5 at most
+  (average per colour, of 255) and the closest real icon by 54. Hearth draws the line at 20.
+- The rule runs only on a Fire TV. On any other TV Hearth still hides nothing by itself.
