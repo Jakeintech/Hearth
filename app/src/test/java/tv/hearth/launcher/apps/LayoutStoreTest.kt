@@ -77,6 +77,32 @@ class LayoutStoreTest {
         assertEquals(listOf("b", "c", "a"), store.keys("a", "b", "c"))
     }
 
+    @Test fun arrange_helper_isHiddenUntilAskedFor_evenIfItWasOnHomeBefore() {
+        LayoutStore(context).keys("a", "b", "c")
+        val apps = listOf(app("a"), app("b").copy(helper = true), app("c"))
+        fun read() = LayoutStore(context).arrange(apps) { f, _ -> AppEntry(f.key, f.name, "") }
+        assertEquals(listOf("a", "c"), read().home.map { it.key })
+        assertEquals(listOf("b"), read().hidden.map { it.key })
+        LayoutStore(context).unhide("b")
+        assertEquals(listOf("a", "b", "c"), read().home.map { it.key })
+        assertTrue(read().hidden.isEmpty())
+        LayoutStore(context).hide("b")
+        assertEquals(listOf("b"), read().hidden.map { it.key })
+        LayoutStore(context).unhide("b")
+        assertEquals(listOf("a", "b", "c"), read().home.map { it.key })
+    }
+
+    @Test fun arrange_helperInAFolder_isHiddenThereToo() {
+        val store = LayoutStore(context)
+        store.keys("a", "b")
+        val id = store.putInFolder("a", null, "Folder")
+        store.putInFolder("b", id, "Folder")
+        val apps = listOf(app("a"), app("b").copy(helper = true))
+        val arranged = store.arrange(apps) { f, _ -> AppEntry(f.key, f.name, "") }
+        assertEquals(listOf("a"), arranged.folders[id]!!.map { it.key })
+        assertEquals(listOf("b"), arranged.hidden.map { it.key })
+    }
+
     /** Settings and Home each hold their own store over the same preferences. */
     @Test fun aChangeByOneStore_isNotOverwrittenByAnother() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()

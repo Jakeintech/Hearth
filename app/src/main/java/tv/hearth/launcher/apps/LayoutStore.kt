@@ -25,6 +25,9 @@ class LayoutStore(context: Context) {
 
     private var order: List<String> = emptyList()
     private var hidden: Set<String> = emptySet()
+
+    /** Helpers the owner has asked to see; the others are hidden without being in [hidden]. */
+    private var shown: Set<String> = emptySet()
     private var folders: Map<String, Folder> = emptyMap()
     private var initialized = false
 
@@ -32,6 +35,7 @@ class LayoutStore(context: Context) {
     private fun load() {
         order = prefs.getString("order", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
         hidden = prefs.getStringSet("hidden", null)?.toSet() ?: emptySet()
+        shown = prefs.getStringSet("shown", null)?.toSet() ?: emptySet()
         folders = readFolders(prefs.getString("folders", null))
         initialized = prefs.getBoolean("initialized", false)
     }
@@ -53,15 +57,17 @@ class LayoutStore(context: Context) {
         // Keep keys of apps that are only temporarily missing (e.g. updating) so they return in place.
         order = order + fresh
         save()
-        val contents = folders.mapValues { (_, f) -> f.apps.mapNotNull(byKey::get).filter { it.key !in hidden } }
+        val contents = folders.mapValues { (_, f) -> f.apps.mapNotNull(byKey::get).filterNot(::isHidden) }
         val home = order.mapNotNull { key ->
             val folder = folderOf(key)
             if (folder != null) contents[folder.id]?.takeIf { it.isNotEmpty() }?.let { folderTile(folder, it) }
-            else byKey[key]?.takeIf { key !in hidden }
+            else byKey[key]?.takeUnless(::isHidden)
         }
         val inAnyOrder = order + folders.values.flatMap { it.apps }
-        return Arrangement(home, contents, inAnyOrder.mapNotNull(byKey::get).filter { it.key in hidden })
+        return Arrangement(home, contents, inAnyOrder.mapNotNull(byKey::get).filter(::isHidden))
     }
+
+    private fun isHidden(app: AppEntry) = app.key in hidden || (app.helper && app.key !in shown)
 
     fun folders(): List<Folder> {
         load()
@@ -176,8 +182,8 @@ class LayoutStore(context: Context) {
         save()
     }
 
-    fun hide(key: String) { load(); hidden = hidden + key; save() }
-    fun unhide(key: String) { load(); hidden = hidden - key; save() }
+    fun hide(key: String) { load(); hidden = hidden + key; shown = shown - key; save() }
+    fun unhide(key: String) { load(); hidden = hidden - key; shown = shown + key; save() }
 
     /**
      * Moves [key] onto the slot of [target] among the visible tiles, shifting the ones in between,
@@ -200,6 +206,7 @@ class LayoutStore(context: Context) {
     private fun save() = prefs.edit {
         putString("order", order.joinToString(","))
         putStringSet("hidden", hidden)
+        putStringSet("shown", shown)
         putString("folders", JSONArray().apply {
             folders.values.forEach { f ->
                 put(JSONObject().put("id", f.id).put("name", f.name).put("apps", JSONArray(f.apps)))

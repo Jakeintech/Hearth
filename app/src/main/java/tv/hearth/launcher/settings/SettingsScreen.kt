@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import tv.hearth.launcher.R
 import tv.hearth.launcher.home.HomeViewModel
+import tv.hearth.launcher.isFireTv
 import tv.hearth.launcher.saver.saverImages
 import tv.hearth.launcher.ui.Palette
 import tv.hearth.launcher.ui.Pressable
@@ -47,7 +48,10 @@ private enum class Page(val title: Int) {
     Posters(R.string.settings_posters),
     Sounds(R.string.settings_sounds),
     Lyrics(R.string.settings_lyrics),
-    GoBack(R.string.settings_go_back),
+    GoBack(R.string.settings_go_back);
+
+    /** On a Fire TV the Home button was never Hearth's, so going back is told another way. */
+    fun title(fireTv: Boolean) = if (this == GoBack && fireTv) R.string.settings_go_back_fire else title
 }
 
 private class Entry(val label: String, val value: String = "", val onPick: () -> Unit)
@@ -56,11 +60,13 @@ private class Entry(val label: String, val value: String = "", val onPick: () ->
 @Composable
 fun SettingsScreen(model: HomeViewModel) {
     var page by remember { mutableStateOf(Page.Main) }
+    val context = LocalContext.current
+    val fireTv = remember { isFireTv(context) }
     BackHandler(page != Page.Main) { page = Page.Main }
 
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
         BasicText(
-            stringResource(page.title),
+            stringResource(page.title(fireTv)),
             Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 16.dp),
             style = Type.LargeTitle.copy(textAlign = TextAlign.Center),
         )
@@ -71,13 +77,13 @@ fun SettingsScreen(model: HomeViewModel) {
                     colorFilter = ColorFilter.tint(Palette.SecondaryLabel),
                 )
             }
-            Rows(page, entries(page, model) { page = it }, Modifier.weight(1f).padding(end = 45.dp))
+            Rows(page, entries(page, model, fireTv) { page = it }, fireTv, Modifier.weight(1f).padding(end = 45.dp))
         }
     }
 }
 
 @Composable
-private fun entries(page: Page, model: HomeViewModel, open: (Page) -> Unit): List<Entry> {
+private fun entries(page: Page, model: HomeViewModel, fireTv: Boolean, open: (Page) -> Unit): List<Entry> {
     val inUse = stringResource(R.string.settings_selected)
     fun chosen(yes: Boolean) = if (yes) inUse else ""
     return when (page) {
@@ -90,7 +96,7 @@ private fun entries(page: Page, model: HomeViewModel, open: (Page) -> Unit): Lis
                 Page.Lyrics -> stringResource(if (model.showsLyrics) R.string.settings_on else R.string.settings_off)
                 else -> ""
             }
-            Entry(stringResource(target.title), value) { open(target) }
+            Entry(stringResource(target.title(fireTv)), value) { open(target) }
         }
         Page.Wallpaper -> {
             val context = LocalContext.current
@@ -125,13 +131,13 @@ private fun entries(page: Page, model: HomeViewModel, open: (Page) -> Unit): Lis
 }
 
 @Composable
-private fun Rows(page: Page, entries: List<Entry>, modifier: Modifier) {
+private fun Rows(page: Page, entries: List<Entry>, fireTv: Boolean, modifier: Modifier) {
     val first = remember { FocusRequester() }
     LaunchedEffect(page) { runCatching { first.requestFocus() } }
     // Room for the focused row to grow without being cut off.
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(14.dp, 8.dp)) {
         if (page == Page.GoBack) item {
-            BasicText(stringResource(R.string.settings_go_back_steps), Modifier.padding(12.dp), style = Type.Body)
+            BasicText(stringResource(if (fireTv) R.string.settings_go_back_fire_steps else R.string.settings_go_back_steps), Modifier.padding(12.dp), style = Type.Body)
         }
         if (entries.isEmpty()) item {
             BasicText(stringResource(R.string.settings_nothing_hidden), Modifier.padding(12.dp), style = Type.Body)
